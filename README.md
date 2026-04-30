@@ -22,7 +22,7 @@ For deep dives into specific components, refer to the official documentation:
 
 ## System & Workflow Architecture
 
-Execution on Oscar is controlled by a set of custom Python scripts located in `/oscar/data/deeps/shared/GFDL_SHiELD/ufs_py`. These scripts reproduce the functionality of the official `UFS_UTILS` workflow system (used on NOAA and GFDL HPC Systems), bypassing the need for original bash scripts that are difficult to port due to strict software requirements. 
+Execution on Oscar is controlled by a set of custom Python scripts located in `<path_to_dir>/gfdl_shield/ufs_py`. These scripts reproduce the functionality of the official `UFS_UTILS` workflow system (used on NOAA and GFDL HPC Systems), bypassing the need for original bash scripts that are difficult to port due to strict software requirements. 
 
 ### The Runtime Pipeline
 The pipeline proceeds through the following sequence:
@@ -35,7 +35,7 @@ The pipeline proceeds through the following sequence:
 7. Output synchronization
 
 ### Shared Environment Tree
-The shared SHiELD installation is located at: `/oscar/data/deeps/shared/GFDL_SHiELD`
+The shared SHiELD installation is located at: `<path_to_dir>/gfdl_shield`
 
 ```text
 ufs_py/
@@ -115,7 +115,7 @@ The `fix` directory contains essential pre-configured data for your runs, includ
 </small>
 
 **Important:** You **do not** need to manually download these files from the NOAA S3 bucket. To save time and storage space, they have already been downloaded and are available globally on the Oscar system at: 
-`/oscar/data/deeps/shared/GFDL_SHiELD/fix`
+`<path_to_dir>/gfdl_shield/fix`
 
 If missing download from https://noaa-nws-global-pds.s3.amazonaws.com/index.html#fix/
 
@@ -153,26 +153,61 @@ You do **not** need to manually download starting conditions or run the `chgres_
 2. **Auto-Processing:** During the pre-processing phase of the pipeline, `driver.py` will automatically invoke `chgres_cube`. It reads your configuration, takes the downloaded GFS/HRRR data, and handles all necessary regridding and interpolation to map the data onto your specific global or nested grid setup before the main model executable runs.
 
 ### Advanced: Customizing Initial Conditions (e.g., ERA5 Integration)
-While the workflow is optimized for GFS/HRRR, 
 
-* **[GFS (Global Forecast System)](https://registry.opendata.aws/noaa-gfs-bdp-pds/)**: Global model with 0.25° resolution.
-* **[HRRR (High-Resolution Rapid Refresh)](https://noaa-hrrr-bdp-pds.s3.amazonaws.com/index.html)**: CONUS-specific model with 3km resolution, ideal for high-resolution runs.
+Get initialization data for the specified external model
+
+## Data Sources
+
+### GFS (Global Forecast System) with 0.25° resolution.
+
+- NOAA AWS S3  
+  https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.YYYYMMDD/HH/atmos/gfs.tHHz.pgrb2.0p25.fFFF  
+
+- NCAR GDEX  
+  https://tds.gdex.ucar.edu/thredds/fileServer/files/g/d084001/YYYYMMDD/gfs.0p25.YYYYMMDDHH.f000.grib2  
+
+---
+
+### HRRR (High-Resolution Rapid Refresh)
+
+CONUS-specific model with 3km resolution, ideal for high-resolution runs.
+
+- NOAA AWS S3  
+  https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.YYYYMMDD/conus/hrrr.tHHz.wrfnatfFF.grib2  
+
+- Google Cloud Storage  
+  https://storage.googleapis.com/high-resolution-rapid-refresh/hrrr.YYYYMMDD/conus/hrrr.tHHz.wrfsfcf00.grib2
+
+
+
+**Note:** Initialization data are automatically retrieved by `py_scripts/fv3gfs_ic_data.py`. Manual download is only required in cases where automated retrieval fails.
 
 **You can modify** the initial condition NetCDF (`.nc`) files to use alternative datasets, such as **ERA5**. 
 
 Because `chgres_cube` handles the complex generation of the FV3 cubed-sphere geometries, you **must** generate the base tiles using GFS first. Once the structure is generated, you can swap the underlying data:
 
-1. **Generate Base Tiles:** Run the standard pre-processing step using the default GFS data to allow `chgres_cube` to create the grid structure and output the base `.nc` tile files.
+1. **Generate Base Tiles:** Run the standard pre-processing step using the default GFS data to allow `chgres_cube` to create the grid structure and output the base `.nc` tile files. You can do this by setting 
+```yaml
+ic_gen: true 
+ic_only: true
+```
+in the run_config.yaml
+
 2. **Regrid and Replace:** Pause or intercept the pipeline before the main model execution. Use a Python regridding library like `xesmf` (which pairs well with `xarray` and `numpy` for data manipulation) to regrid your ERA5 data onto the newly created FV3 tile geometries.
 3. **Overwrite Variables:** Replace the existing GFS data variables in the `.nc` tile files with your regridded ERA5 data. 
 
-
+4. Once all the modifications are done you can update the run_config.yaml by setting
+```yaml
+ic_gen: false
+ic_only: false
+```
+Then continue with the run as normal by submitting as ussual.
 
 **Important Note on Variables:** Ensure all required SHiELD variables are present. Some specialized variables needed by the FV3 core may not exist natively in the ERA5 dataset and will need to be manually calculated from available ERA5 fields before you write them into the tile files.  Open tile sfc and atm tiles files and make sure your atm amd sfc ERA5 ds has all the required vars and levels are the same
 
 
 
-see `/oscar/data/deeps/shared/GFDL_SHiELD/ufs_py/py_scripts/era5_to_fv3.py` for example code
+see `<path_to_dir>/gfdl_shield/ufs_py/py_scripts/era5_to_fv3.py` for example code
 
 ### After IC generation has finished the workdir will look like this
 - FIXED
@@ -201,7 +236,7 @@ If you plan to use nests, here are standard configurations to guide your `run_co
 ### The `run_config.yml` File
 Each case directory must contain a `run_config.yml` file. Required parameters include: `init_datetime`, `run_nhours`, `res`, and `gtype`.
 
-see `/oscar/data/deeps/shared/GFDL_SHiELD/ufs_py/configs/run_config.yml` for exmaple
+see `<path_to_dir>/gfdl_shield/ufs_py/configs/run_config.yml` for exmaple
 
 ### Example Global run_config.yml
 
@@ -217,11 +252,12 @@ debug: false
 chgres_config: null
 nml: null
 tileX_nml: null
+shield_exe: null
 sbatch:
   exclusive: false # Run with exclusive node access (true/false)
   constraint: false # Node constraints (e.g., "24-core", "32-core")
   cpus_per_task: 1 # Number of CPU cores per task
-  time: 12:00:00 # Maximum wall time (HH:MM:SS)
+  time: 12 # Maximum wall time (HH)
   mem: 480 # Total memory (GB)
   nnodes: 3 # Number of nodes
   ntasks: 48 # Total number of tasks (e.g., MPI ranks)
@@ -255,7 +291,7 @@ sbatch:
   exclusive: false # Run with exclusive node access (true/false)
   constraint: false # Node constraints (e.g., "24-core", "32-core")
   cpus_per_task: 1 # Number of CPU cores per task
-  time: 12:00:00 # Maximum wall time (HH:MM:SS)
+  time: 12 # Maximum wall time (HH)
   mem: 480 # Total memory (GB)
   nnodes: 3 # Number of nodes
   ntasks: 48 # Total number of tasks (e.g., MPI ranks)
@@ -279,14 +315,10 @@ cd SHiELD_build
 git submodule update --init mkmf
 ```
 **The `gettid` patch:** On systems with `glibc > 2.30` (like Oscar), a conflict occurs because `gettid` is already defined in glibc. 
-You must modify line 51 in `SHiELD_SRC/FMS/affinity/affinity.c` to remove the duplicate `static` declaration
+You must modify  `SHiELD_SRC/FMS/affinity/affinity.c` to remove the duplicate `static` declaration around line 45 - 55
 
-```bash
-# 3. Patch the gettid conflict in FMS
-# Replaces 'static pid_t gettid(void)' with 'pid_t gettid(void)' on line 51
-sed -i '51s/static pid_t gettid(void)/pid_t gettid(void)/' ../SHiELD_SRC/FMS/affinity/affinity.c
+To patch the gettid conflict in FMS Replaces 'static pid_t gettid(void)' with 'pid_t gettid(void)' around line 45 - 55 
 
-```
 
 Do your scientific modifications on SHiELD_SRC
 
@@ -306,9 +338,15 @@ Compile
 ```bash
 ./Build/COMPILE 64bit gnu pic
 
-# The executable will be generated. Note its absolute path and export it, 
-export SHIELD_EXE=/path/to/compiled/bin
+
+
 ```
+The executable will be generated. Note its absolute path and set it in run_config.yaml 
+
+```yaml
+  shield_exe: /path/to/shield/exe/SHiELD_nh.prod.64bit.gnu.x
+```
+if `shield_exe` is not set in the run_config.yaml the container executable will be used!
 
 ###  Minimal Quick Start
 
@@ -318,7 +356,7 @@ The following cell will execute a full end-to-end setup for a minimal run. It wi
 3. Create the `submit.sh` Slurm script.
 4. Submit the job.
 
-see `/oscar/data/deeps/shared/GFDL_SHiELD/ufs_py/configs/run_config.yml` for exmaple
+see `<path_to_dir>/gfdl_shield/ufs_py/configs/run_config.yml` for exmaple
 
 
 ### Create Configuration
@@ -332,11 +370,12 @@ gtype: uniform
 levels: 64
 continue_run: false
 archive_data: true
+shield_exe: /path/to/shield/exe/SHiELD_nh.prod.64bit.gnu.x
 sbatch:
   exclusive: false # Run with exclusive node access (true/false)
   constraint: false # Node constraints (e.g., "24-core", "32-core")
   cpus_per_task: 1 # Number of CPU cores per task
-  time: 12:00:00 # Maximum wall time (HH:MM:SS)
+  time: 12 # Maximum wall time (HH)
   mem: 480 # Total memory (GB)
   nnodes: 3 # Number of nodes
   ntasks: 48 # Total number of tasks (e.g., MPI ranks)
@@ -351,10 +390,10 @@ To specify custom output frequencies and variables, you must provide a modified 
 
 **Copy the default table:**
    ```bash
-   cp /oscar/data/deeps/shared/GFDL_SHiELD/ufs_py/configs/diag_table $CASE_DIR/
+   cp "<path_to_dir>/gfdl_shield/ufs_py/configs/diag_table "$CASE_DIR/
    ```
 **Identify variables of intrest and update table**
-Refer to the available fields in: `/oscar/data/deeps/shared/GFDL_SHiELD/ufs_py/configs/diag_field.csv`
+Refer to the available fields in: `<path_to_dir>/gfdl_shield/ufs_py/configs/diag_field.csv`
 
 
 
@@ -365,7 +404,7 @@ Refer to the available fields in: `/oscar/data/deeps/shared/GFDL_SHiELD/ufs_py/c
 #!/bin/bash -l
 #submit.sh
 
-/oscar/data/deeps/shared/GFDL_SHiELD/ufs_py/case_submit.sh 
+"<path_to_dir>/gfdl_shield/ufs_py/case_submit.sh "
 
 
 # 4. Make executable and submit
