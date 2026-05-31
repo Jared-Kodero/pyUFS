@@ -113,6 +113,10 @@ def stage_files() -> None:
 
 
 def cache_ic_files():
+
+    if not state.cached_ic:
+        return False
+
     save_state()
     cache_dir = state.scratch_dir / ".cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -128,6 +132,7 @@ def cache_ic_files():
 
     _keys_to_remove = (
         "n_cpus",
+        "checksum",
         "n_nodes",
         "node_list",
         "n_cpus_per_node",
@@ -153,6 +158,7 @@ def cache_ic_files():
         "cached_ic",
         "ic_gen",
         "ic_only",
+        "sm_perturbations",
         "update_nml_only",
         "fv3_debug",
         "shield_exe",
@@ -163,11 +169,11 @@ def cache_ic_files():
     for k in _keys_to_remove:
         cached_cfg.pop(k, None)
 
-    state_yaml_cache = cache_subdir / "state.yaml"
+    state_yaml_cache = cache_subdir / checksum
 
     save_state(cached_cfg, path=state_yaml_cache)
 
-    log.info("Cached IC files for current configuration")
+    log.info("Cached IC files. Set `ic_cache: false` to disable IC caching.")
 
 
 def cached_ic_files():
@@ -179,7 +185,7 @@ def cached_ic_files():
 
     grid_dir = cache_dir / checksum / state.grid.name
     input_dir = cache_dir / checksum / state.input.name
-    state_yaml_src = cache_dir / checksum / "state.yaml"
+    state_yaml_src = cache_dir / checksum / checksum
     if not grid_dir.exists() or not input_dir.exists() or not state_yaml_src.exists():
         return False
 
@@ -195,5 +201,7 @@ def cached_ic_files():
     calc_cpu_alloc(state.input)
     save_state()
 
-    log.info("Loaded cached IC files for current configuration.")
+    log.info(
+        "Loaded cached IC files. Set `ic_cache: false` in run_config.yaml to disable cached IC loading."
+    )
     return True
