@@ -3,7 +3,7 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from fv3gfs_state import state
+from fv3_state import state
 
 BASE_TIMINGS = {
     48: {"dt": 3600, "k_split": 2, "n_split": 6},

@@ -2,9 +2,9 @@ import os
 from multiprocessing import Pool
 from pathlib import Path
 
-from fv3gfs_runtime import log
-from fv3gfs_state import state
-from fv3gfs_utils import run_cmd
+from fv3_runtime import log
+from fv3_state import state
+from fv3_utils import run_cmd
 
 
 def _run_add_lakefrac(
@@ -72,7 +72,7 @@ def run_add_lakefrac(
     tmp: Path = None,
 ):
     """
-    Python wrapper for fv3gfs_lakefrac.sh.
+    Python wrapper for fv3_lakefrac.sh.
     Adds inland mask, lake_status, and lake_depth to FV3 orography NetCDFs.
 
     Parameters

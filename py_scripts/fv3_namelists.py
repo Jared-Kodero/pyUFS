@@ -3,10 +3,10 @@ from pathlib import Path
 
 import f90nml
 import numpy as np
-from fv3gfs_runtime import log, read_namelist
-from fv3gfs_state import state
-from fv3gfs_timings import apply_user_timings, get_first_guess_timings
-from fv3gfs_utils import cp, cres_to_deg, env_setup
+from fv3_runtime import log, read_namelist
+from fv3_state import state
+from fv3_timings import apply_user_timings, get_first_guess_timings
+from fv3_utils import cp, cres_to_deg, env_setup
 
 
 def restart_config():
@@ -152,13 +152,12 @@ def update_global_nml(
     nml["atmos_model_nml"]["blocksize"] = state.blocksize[0]
 
     if n_nests > 0:
-        nk = "nesting"
-        nml["fv_nest_nml"]["grid_pes"] = state["grid_pes"]
-        nml["fv_nest_nml"]["nest_refine"] = [0] + state["refine_ratio"]
+        nml["fv_nest_nml"]["grid_pes"] = state.grid_pes
+        nml["fv_nest_nml"]["nest_refine"] = [0] + state.refine_ratio
         nml["fv_nest_nml"]["num_tile_top"] = 6  # use 7 if regional suppergrid is used
-        nml["fv_nest_nml"]["tile_coarse"] = [0] + state[nk]["parent_tile"]
-        nml["fv_nest_nml"]["nest_ioffsets"] = state[nk]["nest_ioffsets"]
-        nml["fv_nest_nml"]["nest_joffsets"] = state[nk]["nest_joffsets"]
+        nml["fv_nest_nml"]["tile_coarse"] = [0] + state.nesting["parent_tile"]
+        nml["fv_nest_nml"]["nest_ioffsets"] = state.nesting["nest_ioffsets"]
+        nml["fv_nest_nml"]["nest_joffsets"] = state.nesting["nest_joffsets"]
         nml["fv_nest_nml"]["p_split"] = 1
 
     else:

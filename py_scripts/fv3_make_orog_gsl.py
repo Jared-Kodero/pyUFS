@@ -2,9 +2,9 @@ import os
 from multiprocessing import Pool
 from pathlib import Path
 
-from fv3gfs_runtime import log
-from fv3gfs_state import FV3State, state
-from fv3gfs_utils import cp, run_cmd
+from fv3_runtime import log
+from fv3_state import FV3State, state
+from fv3_utils import cp, run_cmd
 
 
 def _run_make_orog_gsl(
@@ -90,7 +90,7 @@ def run_make_orog_gsl(
     tmp: Path = None,
 ):
     """
-    Python wrapper for fv3gfs_orog_gsl.sh functionality.
+    Python wrapper for fv3_orog_gsl.sh functionality.
     Runs `orog_gsl` to generate oro_data static topographic files
     for the GSL orographic drag suite.
 

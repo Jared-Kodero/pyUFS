@@ -6,7 +6,7 @@ from collections import namedtuple
 from pathlib import Path
 
 import pandas as pd
-from fv3gfs_paths import paths
+from fv3_paths import paths
 
 log = logging.getLogger("PREPROCESSING")
 

@@ -9,7 +9,7 @@ from pathlib import Path
 import f90nml
 import xarray as xr
 import yaml
-from fv3gfs_paths import paths
+from fv3_paths import paths
 
 log = logging.getLogger("PREPROCESSING")
 
@@ -84,11 +84,6 @@ def handle_errors(type, value, tb):
         for f in frames
         if "py_scripts" in _norm_path(f.filename) and f.filename.endswith(".py")
     ][-1]
-
-    if frame is None:
-        log.error("An error has been detected, but no relevant frame was found.")
-        log.error(f"{type.__qualname__}: {value}")
-        return
 
     file_name = Path(frame.filename).name
     lineno = f"{frame.lineno}"

@@ -2,8 +2,8 @@ from pathlib import Path
 
 import numpy as np
 import xarray as xr
-from fv3gfs_runtime import log
-from fv3gfs_state import compute_checksum, state
+from fv3_runtime import log
+from fv3_state import compute_checksum, state
 
 ensemble_amp = 0.01  # perturbation std = 1% of each level's spatial std
 

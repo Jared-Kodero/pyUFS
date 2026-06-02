@@ -5,10 +5,10 @@ import os
 import shutil
 from pathlib import Path
 
-from fv3gfs_pes_config import calc_cpu_alloc
-from fv3gfs_runtime import log, sort_paths
-from fv3gfs_state import compute_checksum, merge_saved_state, save_state, state
-from fv3gfs_utils import cp, rename
+from fv3_pes_config import calc_cpu_alloc
+from fv3_runtime import log, sort_paths
+from fv3_state import compute_checksum, merge_saved_state, save_state, state
+from fv3_utils import cp, rename
 
 
 def stage_files() -> None:
@@ -25,11 +25,10 @@ def stage_files() -> None:
     nest_indices = [f"{i:02d}" for i in range(2, len(nest_tile_dirs) + 2)]
     nest_dict = dict(zip(nest_tile_dirs, nest_indices))
 
-    if n_nests > 0:
-        if len(nest_tile_dirs) != n_nests:
-            raise ValueError(
-                f"Number of nest directories [{len(nest_tile_dirs)}] does not match n_nests [{n_nests}]."
-            )
+    if n_nests > 0 and len(nest_tile_dirs) != n_nests:
+        raise ValueError(
+            f"Number of nest directories [{len(nest_tile_dirs)}] does not match n_nests [{n_nests}]."
+        )
 
     # Process global 1st
     global_dir = chgres_cube / "global"

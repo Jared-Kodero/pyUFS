@@ -11,22 +11,20 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 from derived_vars import calc_derived_vars
-from fv3gfs_runtime import exit_code
-from fv3gfs_state import load_state
-from fv3gfs_state import prev_state as state
-from fv3gfs_utils import cres_to_deg, env_setup
-from merge_ouputs import merge_outputs
+from fv3_runtime import exit_code
+from fv3_state import load_state
+from fv3_state import prev_state as pstate
+from fv3_utils import cres_to_deg, env_setup
 from pyfregrid import fregrid
 
 warnings.filterwarnings("ignore")
-load_state()
-
+load_state()  # ensure pstate is populated before any function calls
 
 log = logging.getLogger("REGRIDDING")
 
 
 def get_stream_handles() -> list[str]:
-    path = Path(state.home) / "diag_table"
+    path = Path(pstate.home) / "diag_table"
     handles = []
 
     with open(path) as f:
@@ -36,6 +34,92 @@ def get_stream_handles() -> list[str]:
                 handles.append(parts[3])
 
     return list(dict.fromkeys(handles))
+
+
+def stream_family(stream: str) -> tuple:
+    stream_file = str(Path(stream).name)
+
+    fam = stream_file.split(".")[0]
+    return fam
+
+
+def get_group_name(p: Path) -> str:
+    name = p.name
+    if ".global.nc" in name:
+        return "global"
+    for part in name.split("."):
+        if part.startswith("tile"):
+            return part  # tile7, tile8, ...
+    return None
+
+
+def merge_outputs(
+    output_dir: Path, streams: list, n_nests: int, run_nhours: int, total_restarts: int
+) -> None:
+
+    for stream in streams:
+        handle = stream_family(stream)
+
+        # include ALL files (not just tile*)
+        candidates = list(Path(output_dir).glob(f"{handle}*.nc"))
+        if not candidates:
+            continue
+
+        # discover groups automatically: global, tile7, tile8, ...
+        groups = sorted({g for p in candidates if (g := get_group_name(p))})
+        # name mape where global -> global, tile7 -> nest02, tile8 -> nest03, ...
+        name_map = {"global": "global"}
+        for i in range(1, n_nests + 1):
+            name_map[f"tile{6 + i}"] = f"nest{i + 1:02d}"
+
+        for group in groups:
+            baseline = output_dir / f"{handle}.{name_map[group]}.nc"
+
+            restart_files = sorted(
+                [p for p in candidates if get_group_name(p) == group]
+            )
+
+            if not restart_files:
+                continue
+
+            inputs = []
+            tmp = None
+
+            # stage existing merged file if present
+            if baseline.exists():
+                tmp = baseline.with_suffix(".tmp.nc")
+                baseline.rename(tmp)
+                inputs.append(tmp)
+
+            inputs.extend(restart_files)
+
+            if len(inputs) > 1:
+                ds = xr.open_mfdataset(
+                    [str(p) for p in inputs],
+                    combine="nested",
+                    concat_dim="time",
+                    coords="minimal",
+                    data_vars="minimal",
+                    compat="override",
+                    join="exact",
+                    decode_times=True,
+                )
+
+                if "time" in ds.coords:
+                    ds = ds.sortby("time")
+            else:
+                ds = xr.open_dataset(inputs[0], decode_times=True)
+
+            encoding = {var: {"zlib": True, "complevel": 4} for var in ds.data_vars}
+            ds.to_netcdf(baseline, format="NETCDF4", encoding=encoding)
+            ds.close()
+
+            # cleanup
+            if tmp and tmp.exists():
+                tmp.unlink()
+
+            for p in restart_files:
+                p.unlink(missing_ok=True)
 
 
 def post_process(ds: xr.Dataset, data_attrs: dict, dim_attrs: dict) -> xr.Dataset:
@@ -119,17 +203,17 @@ def call_fregrid(
     if name == "GLOBAL":
         tiles_type = "global"
         input_file = stream_path.name
-        hist_ds_file = state.hist / f"{input_file}.tile6.nc"
+        hist_ds_file = pstate.hist / f"{input_file}.tile6.nc"
 
     else:
         tiles_type = "nest"
         input_file = stream_path.stem  # removes .nc
-        hist_ds_file = state.hist / f"{input_file}.nc"
+        hist_ds_file = pstate.hist / f"{input_file}.nc"
 
     with xr.open_dataset(hist_ds_file) as ds:
         data_vars = list(ds.data_vars)
 
-    fregrid_out = state.tmp / "fregrid" / "out"
+    fregrid_out = pstate.tmp / "fregrid" / "out"
     fregrid_out.mkdir(parents=True, exist_ok=True)
 
     cmd = {
@@ -137,7 +221,7 @@ def call_fregrid(
         "nlon": nx,
         "nlat": ny,
         "input_file": input_file,
-        "input_dir": state.hist,
+        "input_dir": pstate.hist,
         "interp_method": "conserve_order1",
         "standard_dimension": True,
         "lonBegin": lon_begin,
@@ -171,24 +255,24 @@ def call_fregrid(
         ds = post_process(ds, data_attrs, dim_attrs)
 
         ds.attrs = {
-            "case": state.get("case_description", ""),
+            "case": pstate.get("case_description", ""),
             "tile_type": name,
             "resolution": f"{step:.2f} degrees",
-            "description": state.description,
+            "description": pstate.description,
         }
 
         ds.to_netcdf(output_file)
 
-    shutil.rmtree(state.tmp / "fregrid")
+    shutil.rmtree(pstate.tmp / "fregrid")
 
 
 def regrid_global_tiles(streams: list, c_res: int):
-    if state.gtype == "nest":
-        g_input_mosaic = state.home / "GRID" / f"C{c_res}_coarse_mosaic.nc"
+    if pstate.gtype == "nest":
+        g_input_mosaic = pstate.home / "GRID" / f"C{c_res}_coarse_mosaic.nc"
     else:
-        g_input_mosaic = state.home / "GRID" / f"C{c_res}_mosaic.nc"
+        g_input_mosaic = pstate.home / "GRID" / f"C{c_res}_mosaic.nc"
 
-    step = cres_to_deg(state.res).deg
+    step = cres_to_deg(pstate.res).deg
 
     lon_begin = -180.0
     lon_end = 180.0
@@ -200,10 +284,12 @@ def regrid_global_tiles(streams: list, c_res: int):
 
     for stream in streams:
         input_file = stream
-        output_file = state.output / Path(f"{stream}.global.nc").name
+        output_file = pstate.output / Path(f"{stream}.global.nc").name
 
-        if state.restart_no == 0 and not state.continue_run:
-            output_file = Path(str(output_file).replace(f"_{state.restart_no:03d}", ""))
+        if pstate.restart_no == 0 and not pstate.continue_run:
+            output_file = Path(
+                str(output_file).replace(f"_{pstate.restart_no:03d}", "")
+            )
 
         call_fregrid(
             g_input_mosaic,
@@ -221,29 +307,29 @@ def regrid_global_tiles(streams: list, c_res: int):
 
 
 def regrid_nest_tiles(streams: list, c_res: int):
-    if state.gtype != "nest":
+    if pstate.gtype != "nest":
         return
 
-    refine_ratio = state.refine_ratio
+    refine_ratio = pstate.refine_ratio
     for i in range(len(refine_ratio)):
         nest = i + 1
         nest_idx = i + 2
         tile = 6 + nest
 
-        if state.nest_type == "telescoping":
+        if pstate.nest_type == "telescoping":
             n_step = cres_to_deg(c_res * np.prod(refine_ratio[: i + 1])).deg
         else:
             n_step = cres_to_deg(c_res * refine_ratio[i]).deg
 
-        lon_min = state.lon_min[i]
-        lon_max = state.lon_max[i]
-        lat_min = state.lat_min[i]
-        lat_max = state.lat_max[i]
+        lon_min = pstate.lon_min[i]
+        lon_max = pstate.lon_max[i]
+        lat_min = pstate.lat_min[i]
+        lat_max = pstate.lat_max[i]
 
         nx = int(np.round(abs(lon_max - lon_min) / n_step))
         ny = int(np.round(abs(lat_max - lat_min) / n_step))
 
-        input_mosaic = state.home / "GRID" / f"C{c_res}_nested{nest_idx:02d}_mosaic.nc"
+        input_mosaic = pstate.home / "GRID" / f"C{c_res}_nested{nest_idx:02d}_mosaic.nc"
 
         if not input_mosaic.exists():
             log.error(f"Input mosaic file {input_mosaic} does not exist. Aborting!")
@@ -251,11 +337,11 @@ def regrid_nest_tiles(streams: list, c_res: int):
 
         for stream in streams:
             input_file = f"{stream}.nest{nest_idx:02d}.tile{tile}.nc"
-            output_file = state.output / Path(f"{stream}.tile{tile}.nc").name
+            output_file = pstate.output / Path(f"{stream}.tile{tile}.nc").name
 
-            if state.restart_no == 0 and not state.continue_run:
+            if pstate.restart_no == 0 and not pstate.continue_run:
                 output_file = Path(
-                    str(output_file).replace(f"_{state.restart_no:03d}", "")
+                    str(output_file).replace(f"_{pstate.restart_no:03d}", "")
                 )
 
             call_fregrid(
@@ -277,26 +363,30 @@ def regrid():
     env_setup()
     log.info("Regridding FV3 hist files to regular lat-lon grid")
     streams = get_stream_handles()
-    regrid_global_tiles(streams, state.res)
-    regrid_nest_tiles(streams, state.res)
+    regrid_global_tiles(streams, pstate.res)
+    regrid_nest_tiles(streams, pstate.res)
 
-    if state.resubmit == 0:
+    if pstate.resubmit == 0:
         merge_outputs(
-            state.output, streams, state.n_nests, state.run_nhours, state.total_restarts
+            pstate.output,
+            streams,
+            pstate.n_nests,
+            pstate.run_nhours,
+            pstate.total_restarts,
         )
         log.info("Run Completed Successfully!")
 
-    static_path = Path(state.home) / "STATIC"
+    static_path = Path(pstate.home) / "STATIC"
     static_path.mkdir(parents=True, exist_ok=True)
 
-    for f in Path(state.hist).glob("*"):
+    for f in Path(pstate.hist).glob("*"):
         if "spec" in f.name or "static" in f.name:
             dest = static_path / f.name
             if dest.exists():
                 continue
             f.rename(dest)
 
-    shutil.rmtree(state.tmp)
+    shutil.rmtree(pstate.tmp)
 
 
 if __name__ == "__main__":

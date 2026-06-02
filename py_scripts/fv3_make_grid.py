@@ -4,15 +4,15 @@ from pathlib import Path
 
 import f90nml
 import numpy as np
-from fv3gfs_nesting import (
+from fv3_nesting import (
     gen_global_nest_parent,
     get_nest_indices,
     get_nest_tele_indices,
 )
-from fv3gfs_pes_config import calc_cpu_alloc
-from fv3gfs_runtime import log, to_list
-from fv3gfs_state import save_state, state
-from fv3gfs_utils import cp, rename, run_cmd
+from fv3_pes_config import calc_cpu_alloc
+from fv3_runtime import log, to_list
+from fv3_state import save_state, state
+from fv3_utils import cp, rename, run_cmd
 
 
 def make_nested_grid(
@@ -31,7 +31,6 @@ def make_nested_grid(
     nest_type = state.nest_type
     refine_ratio = to_list(state.refine_ratio)
     parent_tile = to_list(parent_tile)
-    nk = "nesting"
 
     if nest_type == "telescoping":
         log.info("Generating telescoped nested grids")
@@ -64,10 +63,10 @@ def make_nested_grid(
             i_refine_ratio=i_refine_ratio,
         )
 
-        istart_nest = ",".join(map(str, state[nk]["istart_nest"]))
-        iend_nest = ",".join(map(str, state[nk]["iend_nest"]))
-        jstart_nest = ",".join(map(str, state[nk]["jstart_nest"]))
-        jend_nest = ",".join(map(str, state[nk]["jend_nest"]))
+        istart_nest = ",".join(map(str, state.nesting["istart_nest"]))
+        iend_nest = ",".join(map(str, state.nesting["iend_nest"]))
+        jstart_nest = ",".join(map(str, state.nesting["jstart_nest"]))
+        jend_nest = ",".join(map(str, state.nesting["jend_nest"]))
 
         cmd = [
             f"{make_hgrid}",
@@ -130,11 +129,11 @@ def make_nested_grid(
         get_nest_tele_indices(res, state.n_nests, refine_ratio, out_dir)
 
         refine_ratios = ",".join(map(str, refine_ratio))
-        istart_nest = ",".join(map(str, state[nk]["istart_nest"]))
-        iend_nest = ",".join(map(str, state[nk]["iend_nest"]))
-        jstart_nest = ",".join(map(str, state[nk]["jstart_nest"]))
-        jend_nest = ",".join(map(str, state[nk]["jend_nest"]))
-        parent_tile = ",".join(map(str, state[nk]["parent_tile"]))
+        istart_nest = ",".join(map(str, state.nesting["istart_nest"]))
+        iend_nest = ",".join(map(str, state.nesting["iend_nest"]))
+        jstart_nest = ",".join(map(str, state.nesting["jstart_nest"]))
+        jend_nest = ",".join(map(str, state.nesting["jend_nest"]))
+        parent_tile = ",".join(map(str, state.nesting["parent_tile"]))
 
         cmd = [
             f"{make_hgrid}",
@@ -385,9 +384,9 @@ def run_make_grid(
     dely: float = None,
 ):
     """
-    Generate FV3 grid NetCDF files and a mosaic using FV3GFS grid tools.
+    Generate FV3 grid NetCDF files and a mosaic using fv3 grid tools.
 
-    This function serves as a Python wrapper around the `fv3gfs_make_grid.sh`
+    This function serves as a Python wrapper around the `fv3_make_grid.sh`
     workflow, enabling the creation of cubed-sphere grids for the FV3 dynamical
     core. It supports global uniform, stretched, nested, and regional grid
     configurations. The generated grids and mosaics are compatible with FV3

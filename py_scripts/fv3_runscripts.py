@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 import yaml
-from fv3gfs_state import state
+from fv3_state import state
 
 log = logging.getLogger("PREPROCESSING")
 

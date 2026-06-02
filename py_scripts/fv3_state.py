@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 import yaml
-from fv3gfs_paths import paths
-from fv3gfs_utils import parse_datetime
+from fv3_paths import paths
+from fv3_utils import parse_datetime
 
 log_format = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 

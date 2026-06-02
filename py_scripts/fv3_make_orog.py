@@ -2,9 +2,9 @@ import os
 from multiprocessing import Pool
 from pathlib import Path
 
-from fv3gfs_runtime import log
-from fv3gfs_state import state
-from fv3gfs_utils import cp, run_cmd
+from fv3_runtime import log
+from fv3_state import state
+from fv3_utils import cp, run_cmd
 
 
 def _run_make_orog(
@@ -107,7 +107,7 @@ def run_make_orog(
     """
     Generate orography NetCDF files for FV3 cubed-sphere or lat-lon grids.
 
-    This function wraps the `fv3gfs_make_orog.sh` workflow, which produces
+    This function wraps the `fv3_make_orog.sh` workflow, which produces
     FV3-compatible orography files using high-resolution static datasets such
     as GMTED2010 or GTOPO30. The resulting files are used for surface
     topography initialization in FV3-based models (e.g., UFS, GEFS, GFDL-FV3).

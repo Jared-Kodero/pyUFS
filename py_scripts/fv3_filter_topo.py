@@ -2,9 +2,9 @@ import os
 from pathlib import Path
 
 import f90nml
-from fv3gfs_runtime import log
-from fv3gfs_state import state
-from fv3gfs_utils import cp, run_cmd
+from fv3_runtime import log
+from fv3_state import state
+from fv3_utils import cp, run_cmd
 
 
 def run_filter_topo(
@@ -19,7 +19,7 @@ def run_filter_topo(
     """
     Apply topographic filtering to FV3 orography fields.
 
-    This function wraps the `fv3gfs_filter_topo.sh` workflow, which invokes
+    This function wraps the `fv3_filter_topo.sh` workflow, which invokes
     the `filter_topo` executable to smooth high-resolution orography fields
     produced by `make_orog`. The filtering step reduces steep gradients
     and small-scale noise in surface topography, improving model stability
