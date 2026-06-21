@@ -9,7 +9,7 @@ from fv3_make_orog_gsl import run_make_orog_gsl
 from fv3_nesting import get_nest_indices
 from fv3_runtime import get_newres, log
 from fv3_shave import run_shave
-from fv3_state import save_state, state
+from fv3_state import save_state
 from fv3_utils import cp
 from sfc_climo_gen import run_sfc_climo_gen
 
@@ -29,6 +29,10 @@ def run_driver(
     iend_nest: float = None,
     jend_nest: float = None,
     parent_tile: float = None,
+    lon_min: float = None,
+    lon_max: float = None,
+    lat_min: float = None,
+    lat_max: float = None,
     n_nests: int = None,
     halo: int = None,
     idim: int = None,
@@ -191,10 +195,10 @@ def run_driver(
         offsets = get_nest_indices(
             parent_res=res,
             refine_ratio=refine_ratio,
-            lon_min=state.lon_min,
-            lon_max=state.lon_max,
-            lat_min=state.lat_min,
-            lat_max=state.lat_max,
+            lon_min=lon_min,
+            lon_max=lon_max,
+            lat_min=lat_min,
+            lat_max=lat_max,
             parent_tile=6,
             grid_dir=None,
         )
@@ -290,12 +294,18 @@ def run_driver(
             )
 
         # --- Replace res with derived resolution ---
+        old_res = res
         res = get_newres(tmp / "grid" / f"C{res}_grid.tile7.nc")
+
+        # replace res part in the prev generated grid/orog files with the new res for consistency
+        for f in (tmp / "grid").glob(f"*{old_res}*"):
+            new_name = f.name.replace(f"{old_res}", f"{res}")
+            f.rename(tmp / "grid" / new_name)
 
         # --- Make orography ---
         run_make_orog(
             res=res,
-            tile=tile,
+            tiles=[tile],
             grid_dir=tmp / "grid",
             out_dir=tmp / "orog",
             orog_dir=orog_dir,
@@ -348,7 +358,7 @@ def run_driver(
         run_make_orog_gsl(
             make_gsl_orog=make_gsl_orog,
             res=res,
-            tile=tile,
+            tiles=[tile],
             halo=0,
             grid_dir=tmp / "grid",
             out_dir=tmp / "orog",
