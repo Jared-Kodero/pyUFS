@@ -71,6 +71,7 @@ def to_fv3_grid(
     # restart dims ('Time', 'yaxis_1', 'xaxis_1', 'zaxis_1', 'zaxis_2', 'zaxis_3')
 
     out = regridder(grid_in)
+
     if "Time" not in out.coords:
         out = out.expand_dims("Time", axis=0)
 
