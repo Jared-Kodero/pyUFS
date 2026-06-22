@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 from fv3_runtime import log
-from fv3_state import FV3State, save_state, state
+from fv3_state import FV3State, save_fv3_state, state
 from fv3_utils import cres_to_deg, run_cmd
 
 nest_info = []
@@ -40,22 +40,23 @@ def validate_nests(params: FV3State) -> list:
 
     params = get_centers(params)
     params = classify_nesting(params)
+    nest_res_km = []
 
     if params.nest_type == "same_level":
         for i, r in enumerate(refine_ratios):
-            resolution = cres_to_deg(params.res * r).km
-            nest_info.append(f"Nested tile {7 + i} resolution: {resolution:.2f} km")
+            res_km = cres_to_deg(params.res * r).km
+            nest_res_km.append(res_km)
+            nest_info.append(f"Nested tile {7 + i} resolution: {res_km:.2f} km")
     elif params.nest_type == "telescoping":
         total_refine = 1
-        nest_res_km = []
+
         for i, r in enumerate(refine_ratios):
             total_refine *= r
-            n_res = cres_to_deg(params.res * total_refine).km
+            res_km = cres_to_deg(params.res * total_refine).km
+            nest_res_km.append(res_km)
+            nest_info.append(f"Nested tile {7 + i} resolution: {res_km:.2f} km")
 
-            nest_info.append(f"Nested tile {7 + i} resolution: {n_res:.2f} km")
-            nest_res_km.append(n_res)
-
-        params.nest_res_km = nest_res_km
+    params.nest_res_km = nest_res_km
     nest_info.append(f"Nest layout type: {params.nest_type}")
     return nest_info
 
@@ -285,7 +286,7 @@ def get_nest_indices(
     state.nesting["nest_ioffsets"] = nest_ioffsets
     state.nesting["nest_joffsets"] = nest_joffsets
 
-    save_state()
+    save_fv3_state()
 
 
 def get_nest_tele_indices(
@@ -332,4 +333,4 @@ def get_nest_tele_indices(
     nest_joffsets = [999] + [(j // 2) + 1 for j in state.nesting["jstart_nest"]]
     state.nesting["nest_ioffsets"] = nest_ioffsets
     state.nesting["nest_joffsets"] = nest_joffsets
-    save_state()
+    save_fv3_state()
