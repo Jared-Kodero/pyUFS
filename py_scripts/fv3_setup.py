@@ -47,9 +47,6 @@ def parse_input():
 
     # --- Parse runtime YAML ---
 
-    def _nml_match(k):
-        return k.endswith("_input_nml") or k.endswith("_nml")
-
     with open(yml_path, "r") as file:
         config = yaml.safe_load(file)
 
@@ -58,10 +55,10 @@ def parse_input():
         del config["sbatch"]
 
     for k, v in config.items():
-        if k not in params_keys and not _nml_match(k):
+        if k not in params_keys:
             msg = f"Unknown configuration key in run_config.yaml: `{k}` "
-            msg = msg + f"\nKey must be one of: {list(params_keys.keys())}"
-            raise KeyError(msg)
+            log.info(msg + "- this key will be ignored.")
+            continue
         input_params[k] = v
 
     input_params.run_config = Path(yml_path)
@@ -123,6 +120,10 @@ def _append_init_logs(params: FV3State) -> None:
 
     run_logs.append(f"Model initialization time: {params.init_datetime} UTC")
     run_logs.append(f"Forecast length: {params.run_nhours} hours")
+
+    if params.resubmit > 0:
+        run_logs.append(f"Total restarts: {params.total_restarts}")
+
     run_logs.append(f"Vertical levels: {params.levels}")
 
     run_logs.append(f"Grid type: {params.gtype}")
@@ -153,7 +154,6 @@ def preprocess_input():
 
     load_fv3_state()
     params = parse_input()  # Get parsed arguments
-    params.warm_start = (params.restart_no or 0) > 0
 
     params.n_cpus = state.n_cpus  # Update n_cpus based on available CPUs
     params.global_res_km = cres_to_deg(params.res).km
