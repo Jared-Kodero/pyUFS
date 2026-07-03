@@ -5,7 +5,7 @@ import f90nml
 import numpy as np
 from fv3_runtime import log, read_namelist
 from fv3_state import state
-from fv3_timings import apply_user_timings, get_first_guess_timings
+from fv3_timings import get_timings
 from fv3_utils import cp, cres_to_deg, env_setup
 
 
@@ -42,7 +42,7 @@ def update_nml_configs():
     state.model_start_date = current_date
 
     # Do nest namelists
-    first_guess_timings = get_first_guess_timings()
+    timings = get_timings()
 
     log.info("Generating namelist files")
 
@@ -54,7 +54,7 @@ def update_nml_configs():
         levels=state.levels,
         refine_ratios=state.refine_ratio,
         do_deep=state.do_deep,
-        first_guess_timings=first_guess_timings,
+        timings=timings,
     )
     update_nest_nml(
         res=state.res,
@@ -64,7 +64,7 @@ def update_nml_configs():
         levels=state.levels,
         refine_ratios=state.refine_ratio,
         do_deep=state.do_deep,
-        first_guess_timings=first_guess_timings,
+        timings=timings,
     )
 
     update_table_files()
@@ -120,7 +120,7 @@ def update_global_nml(
     levels: int,
     refine_ratios: list,
     do_deep: bool,
-    first_guess_timings: dict,
+    timings: dict,
 ):
 
     nml_template_path = state.configs / "input_nml.yaml"
@@ -137,12 +137,12 @@ def update_global_nml(
     nml["coupler_nml"]["hours"] = fhmax
 
     # Use first-guess timings unless overridden by user
-    nml["coupler_nml"]["dt_atmos"] = first_guess_timings["dt_atmos"]
-    nml["coupler_nml"]["dt_ocean"] = first_guess_timings["dt_ocean"]
+    nml["coupler_nml"]["dt_atmos"] = timings["dt_atmos"]
+    nml["coupler_nml"]["dt_ocean"] = timings["dt_ocean"]
 
     # FIX: Pull explicitly from the global keys
-    nml["fv_core_nml"]["n_split"] = first_guess_timings["global_n_split"]
-    nml["fv_core_nml"]["k_split"] = first_guess_timings["global_k_split"]
+    nml["fv_core_nml"]["n_split"] = timings["n_split"][0]
+    nml["fv_core_nml"]["k_split"] = timings["k_split"][0]
     nml["fv_core_nml"]["npx"] = state.npx[0]
     nml["fv_core_nml"]["npy"] = state.npy[0]
     nml["fv_core_nml"]["ntiles"] = state.ntiles[0]
@@ -163,8 +163,6 @@ def update_global_nml(
         del nml["fv_nest_nml"]
 
     nml = disable_deep_convection(nml, 1, "global")
-
-    nml = apply_user_timings(nml, "global")
     nml = update_namsfc(nml)
 
     # check for nml overrides if user provided external nml
@@ -184,7 +182,7 @@ def update_nest_nml(
     levels: int,
     refine_ratios: list,
     do_deep: bool,
-    first_guess_timings: dict,
+    timings: dict,
 ):
     if n_nests == 0:
         return
@@ -217,8 +215,8 @@ def update_nest_nml(
 
         # Use first-guess timings unless overridden by user
 
-        nml["fv_core_nml"]["n_split"] = first_guess_timings["nest_n_splits"][i - 1]
-        nml["fv_core_nml"]["k_split"] = first_guess_timings["nest_k_splits"][i - 1]
+        nml["fv_core_nml"]["n_split"] = timings["n_split"][i]
+        nml["fv_core_nml"]["k_split"] = timings["k_split"][i]
 
         # Assign calculated values to namelist, add +1 to skip the global tile
         nml["fv_core_nml"]["npx"] = state.npx[i]
@@ -227,8 +225,6 @@ def update_nest_nml(
         nml["fv_core_nml"]["layout"] = state.layout[i]
         nml["fv_core_nml"]["io_layout"] = state.io_layout[i]
         nml["atmos_model_nml"]["blocksize"] = state.blocksize[i]
-
-        nml = apply_user_timings(nml, "nest", nest=i)
 
         nml = update_namsfc(nml)
 
@@ -270,7 +266,7 @@ def namelist_overrides(path: Path, nml: dict, name: str):
 def update_fixed_files():
     dt = state.init_datetime
     year = dt.year
-    fix_dirs = [state.fixed_am, state.fixed_dir / "lut"]
+    fix_dir = state.fix_src / "am"
 
     required_files = [
         "aerosol.dat",
@@ -287,35 +283,27 @@ def update_fixed_files():
     missing_files = []
 
     for name in required_files:
-        found = None
-        for fix_dir in fix_dirs:
-            candidate = fix_dir / name
-            if candidate.exists():
-                found = candidate
-                break
-            else:
-                # Attempt fuzzy match if file not found
-                matches = list(fix_dir.glob(f"*{name}"))
-                if matches:
-                    found = matches[0]
-                    break
-
-        if found:
-            dest = state.fixed / name
+        file = fix_dir / name
+        if file.exists():
+            dest = state.fix / name
             if not dest.exists():
-                cp(found, dest)
+                cp(file, dest)
+
             link = Path(state.input) / name
             link.unlink(missing_ok=True)
+
             rel_target = os.path.relpath(dest, start=state.input)
             link.symlink_to(rel_target)
-
         else:
-            missing_files.append(name)
+            missing_files.append(file)
 
     if missing_files:
-        raise FileNotFoundError(
-            "The following files were not found: " + ", ".join(missing_files)
-        )
+        url = "https://noaa-nws-global-pds.s3.amazonaws.com/index.html#fix/am/"
+        print("Missing required file(s):")
+        for f in missing_files:
+            print(f"  - {f}")
+        print(f"Please download them from\n\t{url}\nand place them in\n\t{fix_dir}.")
+        raise FileNotFoundError("Missing required fixed files. See above for details.")
 
 
 def update_table_files():
@@ -362,7 +350,7 @@ def update_table_files():
 
 def update_namsfc(nml):
 
-    am_dir = Path(state.fixed_dir) / "am"
+    am_dir = Path(state.fix_src) / "am"
 
     namsfc = {
         "fnacna": "",
@@ -410,7 +398,7 @@ def update_namsfc(nml):
 
     for key, fname in namsfc_files.items():
         src = am_dir / fname
-        dst = state.fixed / fname
+        dst = state.fix / fname
 
         if not src.exists():
             raise FileNotFoundError(src)
