@@ -1,5 +1,8 @@
+# utils.py
+
 import logging
 import os
+import shutil
 import subprocess
 import sys
 from collections import namedtuple
@@ -10,6 +13,11 @@ import pandas as pd
 from fv3_paths import paths
 
 log = logging.getLogger("PREPROCESS")
+
+
+def exit_code(code: int = 0) -> None:
+    """Write the exit code to a file in the work directory"""
+    (paths["work_dir"] / "exit_code").write_text(str(code))
 
 
 @contextmanager
@@ -129,6 +137,19 @@ def cp(src: str | Path, dest: str | Path):
         raise RuntimeError(f"Failed to copy file: {src} to {dest}")
 
 
+def clear_dir(directory: str | Path) -> None:
+    """
+    Remove all files and directories in the specified directory.
+    """
+    path = Path(directory)
+
+    for item in path.iterdir():
+        if item.is_dir() and not item.is_symlink():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+
+
 def env_setup():
     """
     Set up environment variables for UFS_UTILS_DIR execution.
@@ -140,24 +161,17 @@ def env_setup():
     os.environ["PATH"] = f"{openmpi_bin}:{python_path}:{bin_paths}:{sys_path}"
 
 
-def parse_datetime(input_args):
-    datetime_str = input_args["init_datetime"]
-
-    try:
-        dt = pd.to_datetime(datetime_str, format="%Y%m%d%HZ")
-    except ValueError as exc:
-        try:
-            dt = pd.to_datetime(datetime_str)
-        except ValueError:
-            raise ValueError('Invalid cdate format. Expected "%Y%m%d%HZ".') from exc
-
+def parse_datetime(dt):
+    dt = pd.to_datetime(dt, format="%Y%m%d%HZ")
     valid_hours = [0, 6, 12, 18]
     if dt.hour not in valid_hours:
-        raise ValueError(
+        log.error(
             f"Invalid GFS cycle hour: {dt.hour:02d}Z. Valid GFS cycle times are 00Z, 06Z, 12Z, and 18Z."
         )
-    input_args["init_datetime"] = dt
-    return input_args
+        exit_code(1)
+        sys.exit(1)
+
+    return dt
 
 
 def cres_to_deg(C):
@@ -228,3 +242,74 @@ def parse_resolution(in_str):
         )
 
     return c_res
+
+
+def format_forecast_length(nhours: int) -> str:
+    """Convert forecast length in hours to a readable string.
+
+    Months are approximated as 30 days.
+    """
+    hours_per_day = 24
+    hours_per_month = 30 * hours_per_day
+
+    months, remainder = divmod(nhours, hours_per_month)
+    days, hours = divmod(remainder, hours_per_day)
+
+    parts = []
+
+    if months:
+        parts.append(f"{months} month{'s' if months != 1 else ''}")
+    if days:
+        parts.append(f"{days} day{'s' if days != 1 else ''}")
+    if hours or not parts:
+        parts.append(f"{hours} hour{'s' if hours != 1 else ''}")
+
+    return " ".join(parts)
+
+
+def _read_required_env_int(name: str) -> int:
+    value = os.getenv(name)
+
+    if value is None:
+        raise RuntimeError(f"Required environment variable {name} is not set.")
+
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise RuntimeError(
+            f"Environment variable {name} must be an integer, got {value!r}."
+        ) from exc
+
+
+def runtime_env_vars() -> dict[str, object]:
+    """Read scheduler and case metadata from the runtime environment."""
+    case_name = os.getenv("CASE_NAME")
+
+    values: dict[str, object] = {
+        "case_name": case_name,
+        "n_cpus": _read_required_env_int("CASE_NTASKS"),
+        "n_nodes": int(os.getenv("CASE_NNODES", "1")),
+        "ensemble_id": int(os.getenv("CASE_ENSEMBLE_ID", "0")),
+        "n_ensembles": int(os.getenv("CASE_ENSEMBLES", "0")),
+        "n_cpus_per_node": _read_required_env_int("CASE_NTASKS_PER_NODE"),
+        "multi_node": bool(int(os.getenv("CASE_MULTI_NODE_FLAG", "0"))),
+        "resubmit": int(os.getenv("CASE_RESUBMIT_MAX", "0")),
+        "resubmit_idx": int(os.getenv("CASE_RESUBMIT_INDEX", "0")),
+    }
+
+    return {key: value for key, value in values.items() if value is not None}
+
+
+def require_minimum_cpus(minimum: int = 32) -> int:
+    """Validate the number of CPUs visible to the current process."""
+    try:
+        available = len(os.sched_getaffinity(0))
+    except AttributeError:
+        available = os.cpu_count() or 1
+
+    if available < minimum:
+        raise RuntimeError(
+            f"Insufficient CPUs for this run. Detected {available} available, but at least {minimum} is required."
+        )
+
+    return available

@@ -1,7 +1,8 @@
+# state.py
+
 import hashlib
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +58,9 @@ class FV3State(dict):
     continue_run: bool
     warm_start: bool
     preprocess_only: bool
+    preprocess_grid_only: bool
+    preprocess_orog_only: bool
+
     restart_no: int
     total_restarts: int
     resubmit: int
@@ -149,7 +153,6 @@ class FV3State(dict):
     shield_image: Path
     fregrid_image: Path
     preprocess_image: Path
-    python_modules: list[Path]
 
     # Runtime environment and diagnostics
     container_bindpath: list[str]
@@ -171,28 +174,7 @@ class FV3State(dict):
 
 
 state = FV3State({})
-prev_state = FV3State({})
-
-env_vars = {
-    "case_name": os.getenv("CASE_NAME"),
-    "n_cpus": int(os.environ.get("CASE_NTASKS")),
-    "n_nodes": int(os.environ.get("CASE_NNODES", 1)),
-    "ensemble_id": int(os.environ.get("CASE_ENSEMBLE_ID", 0)),
-    "n_ensembles": int(os.environ.get("CASE_ENSEMBLES", 0)),
-    "n_cpus_per_node": int(os.environ.get("CASE_NTASKS_PER_NODE")),
-    "multi_node": bool(int(os.getenv("CASE_MULTI_NODE_FLAG", 0))),
-    "resubmit": int(os.getenv("CASE_RESUBMIT_MAX", 0)),
-    "resubmit_idx": int(os.getenv("CASE_RESUBMIT_INDEX", 0)),
-    "ufs_utils": Path(__file__).resolve().parent.parent,
-    "configs": Path(__file__).resolve().parent.parent / "configs",
-}
-
-state.update(env_vars)
-
-if env_vars["resubmit_idx"] > 0:
-    log = logging.getLogger("RESTART")
-else:
-    log = logging.getLogger("PREPROCESS")
+log = logging.getLogger("UFS_UTILS")
 
 
 def compute_checksum(data: dict | FV3State, hash_keys: list = None) -> str:
@@ -266,7 +248,9 @@ def save_fv3_state(cfg: dict = None, path: Path = None):
 
         data[k] = v
 
-    data["init_datetime"] = str(data["init_datetime"])
+    data["init_datetime"] = pd.to_datetime(data["init_datetime"]).dt.strftime(
+        "%Y%m%d%HZ"
+    )
 
     with open(path, "w") as f:
         yaml.safe_dump(dict(data), f, default_flow_style=None, sort_keys=False)
@@ -279,22 +263,19 @@ def load_fv3_state():
     Values from the previous state override values in the current state.
     """
     path = Path(paths["work_dir"]) / "state.yaml"
+
     if not path.exists():
-        log.info(f"No previous state file found at {path}. Starting with empty state.")
-        return
+        raise FileNotFoundError(f"Restart state file not found: {path}")
 
-    with path.open("r") as f:
-        data = yaml.safe_load(f)
+    with path.open("r") as file:
+        data = yaml.safe_load(file)
 
-    data = parse_datetime(data)
-    prev_state.clear()
-    prev_state.update(data)
-    prev_state.update(paths)
+    if not isinstance(data, dict):
+        raise ValueError("Invalid state file format")
 
-    state.update(paths)
+    data["init_datetime"] = parse_datetime(data["init_datetime"])
 
-    # Later mappings win, so prev_state overrides state.
-    new_state = FV3State({**state, **prev_state})
-    state.update(new_state)
+    state.clear()
+    state.update(data, **paths)
 
-    save_fv3_state()
+    return state

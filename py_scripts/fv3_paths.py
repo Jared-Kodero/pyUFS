@@ -15,7 +15,8 @@ env_paths["ufs_exe"] = Path("/UFS_UTILS/exec")
 env_paths["run_dir"] = Path(os.getenv("CASE_PWD"))
 env_paths["case_dir"] = Path(os.getenv("CASE_DIR"))
 env_paths["archive_dir"] = Path(os.getenv("ARCHIVE_DIR"))
-
+env_paths["ufs_utils"] = Path(__file__).resolve().parent.parent
+env_paths["configs"] = Path(__file__).resolve().parent.parent / "configs"
 
 case_paths = {}
 case_paths["tmp"] = env_paths["work_dir"] / "TMP"
@@ -31,10 +32,10 @@ case_paths["ic_data"] = env_paths["work_dir"] / "IC"
 paths = {**env_paths, **case_paths}
 
 
-def configure_directories(params: FV3State) -> dict:
-    params = parse_dirs(params)
+def configure_directories(state: FV3State) -> dict:
+    state = parse_dirs(state)
 
-    config_restart_dir({**env_paths, **case_paths}, params)
+    config_restart_dir({**env_paths, **case_paths}, state)
 
     def _clear(path: Path) -> None:
         if not path.exists():
@@ -44,7 +45,7 @@ def configure_directories(params: FV3State) -> dict:
         else:
             path.unlink()
 
-    if params.warm_start:
+    if state.warm_start:
         _clear(paths["restarts"])
         _clear(paths["hist"])
 
