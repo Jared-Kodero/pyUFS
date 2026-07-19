@@ -120,10 +120,10 @@ class FV3State(dict):
     nest_ioffsets: list[int]
     nest_joffsets: list[int]
 
-    lat_min: list[int]
-    lat_max: list[int]
-    lon_min: list[int]
-    lon_max: list[int]
+    lat_min: list[float]
+    lat_max: list[float]
+    lon_min: list[float]
+    lon_max: list[float]
 
     # Initial-condition generation and external data sources
     generate_ic_data: bool
@@ -248,9 +248,7 @@ def save_fv3_state(cfg: dict = None, path: Path = None):
 
         data[k] = v
 
-    data["init_datetime"] = pd.to_datetime(data["init_datetime"]).dt.strftime(
-        "%Y%m%d%HZ"
-    )
+    data["init_datetime"] = pd.Timestamp(data["init_datetime"]).strftime("%Y%m%d%HZ")
 
     with open(path, "w") as f:
         yaml.safe_dump(dict(data), f, default_flow_style=None, sort_keys=False)
