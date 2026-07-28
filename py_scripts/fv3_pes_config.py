@@ -9,7 +9,7 @@ from fv3_runtime import read_namelist, sort_paths
 from fv3_state import save_fv3_state, state
 from fv3_timings import get_timings
 
-grid_dir: Path = None
+grid_dir: Path | None = None
 
 
 def calc_cpu_alloc(dir: Path) -> None:
@@ -34,7 +34,7 @@ def get_grid_info() -> None:
         get_regional_grid_info()
         return
 
-    files = sorted(list(grid_dir.glob("C*_grid.tile*.nc")), key=sort_paths)
+    files = sorted(grid_dir.glob("C*_grid.tile*.nc"), key=sort_paths)
 
     for f in files:
         tile_num = int(f.stem.split(".")[-1].replace("tile", ""))

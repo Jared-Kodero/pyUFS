@@ -19,7 +19,6 @@ from fv3_state import compute_checksum, save_fv3_state, state
 from fv3_utils import (
     cres_to_deg,
     format_forecast_length,
-    get_nodelist,
     parse_datetime,
     parse_resolution,
     require_minimum_cpus,
@@ -128,8 +127,6 @@ def _load_initial_state() -> None:
     state.forecast_length = format_forecast_length(state.total_run_hours)
 
     state.update(configure_directories(state))
-    get_nodelist(state)
-
     refine_ratio = state.refine_ratio
     state.refine_ratio = to_list(refine_ratio)
 
@@ -156,8 +153,7 @@ def _load_initial_state() -> None:
                 state[key] = to_list(state[key])
             if any(v is None for v in state.lon_min + state.lon_max):
                 raise ValueError(
-                    "Regional grids require a bounding box: set lon_min, "
-                    "lon_max, lat_min, lat_max in run_config.yaml."
+                    "Regional grids require a bounding box: set lon_min, lon_max, lat_min, lat_max in run_config.yaml."
                 )
 
     _log_initial_state()
