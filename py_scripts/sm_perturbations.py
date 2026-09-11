@@ -518,7 +518,7 @@ def apply_perturbations():
         "fill_value",
     )
 
-    for k in p.keys():
+    for k in p:
         if k not in required and k not in soft_keys:
             raise ValueError(f"Unknown key in perturbation config: {k}")
 
