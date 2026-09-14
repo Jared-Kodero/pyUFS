@@ -53,6 +53,13 @@ def configure_directories(state: FV3State) -> dict:
     else:
         _clear(paths["output"])
         _clear(paths["hist"])
+        _clear(paths["restarts"])
+
+    if int(state.get("restart_no", 0)) == 0 and state.generate_ic_data:
+        _clear(paths["input"])
+        _clear(paths["ic_data"] / "INPUT")
+        for archived_input in paths["ic_data"].glob("R*_INPUT"):
+            _clear(archived_input)
 
     for d in case_paths.values():
         d.mkdir(parents=True, exist_ok=True)
