@@ -196,6 +196,9 @@ def pack_encoding(ds: xr.Dataset, pack: bool) -> dict[str, dict]:
             scale = 1.0
             offset = vmin
 
+        for attr in ("valid_range", "valid_min", "valid_max"):
+            da.attrs.pop(attr, None)
+
         encoding[name] = {
             "dtype": target_dtype,
             "scale_factor": scale,
@@ -213,8 +216,7 @@ def merge_files(inputs: list[Path], target: Path) -> None:
     The merged file is written to a scratch path and moved into place only
     on success, so target is never left truncated or removed if the
     concatenation fails. An existing target is treated as an additional
-    input, and duplicated time records are resolved in favour of the newer
-    segment.
+    input. All time records are retained and sorted chronologically.
     """
     sources = [target] + inputs if target.exists() else list(inputs)
 
@@ -236,8 +238,7 @@ def merge_files(inputs: list[Path], target: Path) -> None:
 
     try:
         if "time" in ds.dims:
-            keep = ~ds.indexes["time"].duplicated(keep="last")
-            ds = ds.isel(time=keep).sortby("time")
+            ds = ds.sortby("time")
         pack = pack_encoding(ds, bool(state.get("pack_output")))
         encoding = {
             var: {"zlib": True, "complevel": 4, **pack[var]} for var in ds.data_vars
@@ -326,15 +327,14 @@ def merge_outputs(
 
 def post_process(ds: xr.Dataset, data_attrs: dict, dim_attrs: dict) -> xr.Dataset:
 
-    ds = ds.sortby("plev", ascending=False)
+    if "plev" in ds.dims:  # surface-only streams carry no pressure axis
+        ds = ds.sortby("plev", ascending=False)
 
     for var in ds.data_vars:
         ds[var].attrs.update(data_attrs.get(var, {}))
 
         if var in ["pr", "prc", "cnvprcpb_ave", "totprcpb_ave"]:
-            ds[var] = ds[var] * 3600.0  # convert from m/s to mm/hr
             ds[var] = ds[var].clip(min=0, keep_attrs=True)
-            ds[var].attrs["units"] = "mm/hr"
 
     ds = calc_derived_vars(ds)
     ds = ds[sorted(ds.data_vars)]
@@ -352,11 +352,12 @@ def post_process(ds: xr.Dataset, data_attrs: dict, dim_attrs: dict) -> xr.Datase
         "standard_name": "longitude",
         "units": "degrees_east",
     }
-    ds["plev"].attrs = {
-        "axis": "Z",
-        "standard_name": "pressure_level",
-        "units": "hPa",
-    }
+    if "plev" in ds.coords:
+        ds["plev"].attrs = {
+            "axis": "Z",
+            "standard_name": "pressure_level",
+            "units": "hPa",
+        }
 
     ds = ds.transpose(..., "lat", "lon")
 
