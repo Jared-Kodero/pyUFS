@@ -1,6 +1,6 @@
-from multiprocessing import Pool
 from pathlib import Path
 
+import dask
 from fv3_runtime import log, require_fix_files, staged_files, tmp_cwd
 from fv3_state import state
 from fv3_utils import cp, run_cmd
@@ -143,5 +143,12 @@ def run_make_orog_gsl(
         for tile in tiles
     ]
 
-    with Pool(processes=len(args)) as pool:
-        return pool.starmap(_run_make_orog_gsl, args)
+    tasks = [dask.delayed(_run_make_orog_gsl)(*a) for a in args]
+    return list(
+        dask.compute(
+            *tasks,
+            scheduler=state.preprocess_dask_scheduler,
+            num_workers=len(args),
+            chunksize=1,
+        )
+    )

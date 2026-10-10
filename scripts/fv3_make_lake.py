@@ -1,6 +1,6 @@
-from multiprocessing import Pool
 from pathlib import Path
 
+import dask
 import xarray as xr
 from fv3_runtime import log
 from fv3_state import state
@@ -128,5 +128,10 @@ def run_add_lakefrac(
         for tile in tiles
     ]
     # Each lakefrac run writes only its own tile's file.
-    with Pool(processes=len(args)) as pool:
-        pool.starmap(_run_lakefrac, args)
+    tasks = [dask.delayed(_run_lakefrac)(*a) for a in args]
+    dask.compute(
+        *tasks,
+        scheduler=state.preprocess_dask_scheduler,
+        num_workers=len(args),
+        chunksize=1,
+    )

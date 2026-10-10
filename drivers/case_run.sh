@@ -21,11 +21,9 @@ export ARCHIVE_DIR="$ARCHIVE_ROOT_DIR/$CASE_PARENT_DIR/$CASE_NAME"
 if  [ ! -d "$JOBTMP_DIR" ]; then 
     SYNC=0
     WORK_DIR="$CASE_DIR"
-    TMP_DIR="$CASE_ROOT_DIR/tmp"
     mkdir -p "$JOBTMP_DIR"
 else
     SYNC=1
-    TMP_DIR="$JOBTMP_DIR/tmp"
     rm -rf "$WORK_DIR"
 fi
 
@@ -37,7 +35,6 @@ if [ -z "$CASE_RUN_START_TIME" ]; then
     export CASE_RUN_START_TIME=$(date +%s)
 fi
 
-export TMP_DIR
 export SESSION_START_TIME=$(date +%s)
 
 
@@ -45,7 +42,6 @@ export SESSION_START_TIME=$(date +%s)
 # PREPARE DIRECTORIES
 mkdir -p "$WORK_DIR"
 mkdir -p "$CASE_DIR"
-mkdir -p "$TMP_DIR"
 
 
 # BUILD MISSING IMAGES (run as a child process so its module/env changes do not leak)
@@ -84,8 +80,12 @@ else
 fi
 
 
-export TMPDIR="$TMP_DIR"
-export APPTAINER_CACHEDIR=$TMP_DIR
+# Private temporary directory for each case, inside its work directory: Python
+# multiprocessing (3.14 forkserver) keeps its pymp-* directory here, so cases that
+# run at the same time on a shared filesystem never share one.
+export TMPDIR="$WORK_DIR/.tmp"
+mkdir -p "$TMPDIR"
+export APPTAINER_CACHEDIR="$TMPDIR"
 export APPTAINER_HOME=$HOME
 export APPTAINER_BINDPATH=$(printf "%s" "$CONTAINER_BINDPATH" | base64 -d)
 
@@ -94,7 +94,7 @@ FREGRID="apptainer exec $FREGRID_SIF $UFS_UTILS_DIR/fregrid"
 PREPROCESS="apptainer exec $PREPROCESS_SIF $UFS_UTILS_DIR/preprocess"
 SHIELD_PREFIX="apptainer exec $SHIELD_SIF"
 
-SYNC_DIRS="rsync -a --delete "$WORK_DIR/" "$CASE_DIR/""
+SYNC_DIRS="rsync -a --delete --exclude=/.tmp "$WORK_DIR/" "$CASE_DIR/""
 
 
 $PREPROCESS # Run preprocess to stage grid and IC files (if needed)
@@ -194,7 +194,7 @@ if (( EXIT_CODE == 0 && CASE_RESUBMIT_INDEX < CASE_RESUBMIT_MAX )); then
 fi
 
 
-
+rm -rf "$TMPDIR"
 
 exit "$EXIT_CODE"
 
