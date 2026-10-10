@@ -6,6 +6,12 @@ shell wrapper hands off to Python, which validates the case configuration, assem
 launch environment, generates or stages the grid and initial conditions, runs SHiELD,
 regrids the output, and synchronizes results back to the case directory.
 
+## SHiELD profile
+
+The default branch is configured for SHiELD `FV3-202411-public` (FMS `2024.03`). Support
+for `FV3-202604-public` (FMS `2026.01`) is under development and is not validated here.
+Section 19.1 lists the differences between the two profiles.
+
 ## Contents
 
 1. Reference documentation
@@ -83,10 +89,15 @@ container image. `case_submit.sh` needs a host `python3` with PyYAML. The Python
 dependencies used inside the preprocessing container are listed in `configs/env.yaml`
 and include `netcdf4`, `numpy`, `pandas`, `xarray`, `xesmf`, `esmpy`, `f90nml`, `metpy`,
 `cartopy`, and `wgrib2`. The scheduler is SLURM. `drivers/sbatch.sh` submits
-`drivers/case_run.sh` and forwards the resolved environment. When `jobtmp` exists on the
-compute node, the case directory is copied there, the stages run there, and the results
-are synchronized back to the case directory after preprocessing and after a successful
-segment; on failure the logs are copied back. Otherwise the job runs in place inside the
+`drivers/case_run.sh` and forwards the resolved environment. The driver creates the
+configured `jobtmp` subdirectory on the allocated node when its parent directory
+exists, before selecting the work directory. When `jobtmp` exists, the case runs
+there and the results are synchronized back after preprocessing and after a
+successful segment; on failure the
+logs are copied back. Only an absent `jobtmp` falls back to the case directory; node
+count does not change this preference.
+The driver logs the selected paths and the reason. When work and case directories
+coincide, no copy or deletion is performed for staging. The fallback runs inside the
 case tree. The run directory (`case_root/<parent>/<case>`) must not contain the submission
 directory, since it is mirrored with deletion and removed after archiving;
 `case_submit.sh` refuses such a layout. Every `container_bindpath` entry must exist on the
@@ -182,7 +193,7 @@ configuration parser rejects unknown keys, so keep the case file aligned with th
 | Key | Meaning |
 | --- | --- |
 | `case_root` | Root of the persistent case tree. |
-| `jobtmp` | Node-local scratch root. When it exists on the compute node the job runs there and syncs back to `case_root`; otherwise it runs in place. |
+| `jobtmp` | Preferred work root, created on the allocated node when its parent exists. Absent scratch falls back to `case_root`; node count does not change this preference. |
 | `fix_src` | Source tree for static datasets (the `fix` directory). |
 | `ufs_utils` | Configured workflow path. The launcher ultimately derives the active repository from `drivers/case_submit.py`. |
 | `shield_image`, `fregrid_image`, `preprocess_image` | Apptainer images for the model, regridding and preprocessing (Section 2). |
@@ -303,7 +314,7 @@ Regional ESG grids, active when `gtype: regional_esg`, additionally use:
 | Key | Meaning |
 | --- | --- |
 | `dt_atmos` | Atmospheric time step in seconds. Null triggers automatic selection. |
-| `dt_ocean` | Ocean coupling time step in seconds. Null uses `dt_atmos`. |
+| `dt_ocean` | Coupling time step in seconds. Null uses `dt_atmos`; written as `coupler_nml dt_ocean` for the FV3-202411 driver. |
 | `k_split` | Remap split counts per domain. Length must equal `n_nests + 1`. |
 | `n_split` | Acoustic substep counts per domain. Length must equal `n_nests + 1`. |
 
@@ -970,13 +981,13 @@ a native `shield_exe`. Because the non-null repository default is restored when 
 ```bash
 git clone https://github.com/NOAA-GFDL/SHiELD_build.git
 cd SHiELD_build
-git checkout FV3-202604-public   # the default profile (19.1)
+git checkout FV3-202411-public   # the profile of this branch (19.1)
 git submodule update --init mkmf
 ./CHECKOUT_code
 ```
 
-`FV3-202604-public` checks out FMS `2026.01`; `git checkout FV3-202411-public` selects the
-earlier profile (FMS `2024.03`). `case_submit.sh` stops when the configured `shield_exe`
+`FV3-202411-public` checks out FMS `2024.03`; `git checkout FV3-202604-public` selects the
+`FV3-202604-public` profile (FMS `2026.01`, under development). `case_submit.sh` stops when the configured `shield_exe`
 does not exist.
 
 On newer glibc systems, patch `SHiELD_SRC/FMS/affinity/affinity.c` so the local `gettid`
@@ -1006,24 +1017,36 @@ shield_exe: /path/to/SHiELD_nh.prod.64bit.gnu.x
 
 ### 19.1 Build profiles
 
-| Component | Workflow default | Earlier profile |
+| Component | This branch | `FV3-202604-public` (under development) |
 | --- | --- | --- |
-| Core, physics, drivers | `FV3-202604-public` | `FV3-202411-public` |
-| FMS / FMSCoupler | `2026.01` / `2026.01` | `2024.03` / `2024.03.01` |
+| Core, physics, drivers | `FV3-202411-public` | `FV3-202604-public` |
+| FMS / FMSCoupler | `2024.03` / `2024.03.01` | `2026.01` / `2026.01` |
 | `ice_param`, `*_null` | unpinned | unpinned |
-| Executable (`shield_exe` default) | `FV3-202604-public_SHiELD_nh.prod.64bit.gnu.x` | `FV3-202411-public_SHiELD_nh.prod.64bit.gnu.x` |
+| Executable (`shield_exe` default) | `FV3-202411-public_SHiELD_nh.prod.64bit.gnu.x` | `FV3-202604-public_SHiELD_nh.prod.64bit.gnu.x` |
 
-Every namelist variable the workflow writes was checked against the `namelist`
-declarations of both profiles (GFDL_atmos_cubed_sphere, SHiELD_physics, atmos_drivers,
-FMS, FMSCoupler); a model run with the `FV3-202604-public` executable on Oscar has still to
-confirm the profile.
+The two profiles compile different coupler drivers. The tagged `FV3-202411-public`
+`shield` build uses `FMSCoupler/SHiELD/coupler_main.F90`, which reads `dt_ocean`.
+The `FV3-202604-public` `shield` build uses `FMSCoupler/full`, which reads `dt_cpld`
+and rejects `coupler_nml dt_ocean`. The templates and timestep assignment of this
+repository target the `FMSCoupler/SHiELD` driver.
+For custom builds, check `Build/exec/*/pathnames_driver`; the executable filename
+alone does not identify its coupler interface. The workflow retains `dt_ocean`
+as the run configuration key and writes its value directly to `dt_ocean`.
+Case-local `input.nml` or `input.yaml` overrides are passed through normally;
+the model reports incompatible namelist keys.
 
-The namelist templates use only variables declared in both profiles, except
+The `coupler_nml` keys of the `FMSCoupler/full` driver (`do_flux`, `do_ice`, `do_land`,
+`do_ocean`, `do_chksum`, `do_endpoint_chksum`, `ice_npes`, `land_npes`) are not read by the
+`FMSCoupler/SHiELD` driver and are not set here. The templates set
+`fms_io_nml` (`checksum_required`, `max_files_r`, `max_files_w`), which FMS `2024.03`
+still reads.
+
+The remaining namelist templates use variables declared in this profile, except
 `interpolator_nml interp_method` and the C3072 template's `cloud_diagnosis_nml`, which the
-SHiELD_build test cases also set. In particular they do not set `gfs_physics_nml
-sfc_coupled`: in `FV3-202411-public` it selects the ocean surface fluxes supplied by a
-coupled ocean (zero in this uncoupled configuration), and in `FV3-202604-public` it is no
-longer a namelist variable.
+SHiELD_build test cases also set. The templates set `gfs_physics_nml sfc_coupled = false`:
+in `FV3-202411-public` it selects the ocean surface fluxes supplied by a coupled ocean,
+which this uncoupled configuration does not use. In `FV3-202604-public` it is no longer a
+namelist variable and templates for that profile omit it.
 
 Untagged `SHiELD_build` checkouts from 2025-04 to 2026-01 paired `FV3-202411-public` with
 FMS 2025.01. Record the commits in `SHiELD_SRC`, the executable checksum, the modules
