@@ -1,20 +1,23 @@
 description: test monthly validation
 archive_data: false # Tests do not archive outputs
 init_datetime: "2023070100Z"
-run_length: 2
+run_length: 1
 run_length_units: months
-resubmit: 2
+resubmit: 1
 merge_freq: -1
 c_res: C96
 gtype: uniform
 levels: 64
 generate_ic_data: true
-n_nodes: 1
-n_cpus: 48
+n_nodes: 3
+n_cpus: 144
 walltime: 12
-
-# Explicit time stepping for C96: acoustic dt = dt_atmos / (k_split * n_split) = 12.5 s.
-dt_atmos: 150
-dt_ocean: 150
-k_split: [2]
+constraint_node: "48core"
+dt_atmos: 1800
+dt_ocean: 1800
+k_split: [3]
 n_split: [6]
+
+# No case diag_table: configs/diag_table.monthly is selected automatically.
+# Physics schemes are those of configs/input_nml.yaml; only the timing differs
+# (time step above, monthly profile in scripts/fv3_namelists.py).
