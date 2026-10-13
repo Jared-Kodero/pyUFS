@@ -317,7 +317,8 @@ sm_perturbations: null
 # with tools/download_pamip_amip.py --needed --root <fix_src>) are regridded onto the grids of
 # fix_src/am/RTGSST.* and CFSR.SEAICE.* and written to FIXED/PAMIP/ as
 # RTGSST.PAMIP_<exp>.monthly.clim.grb and CFSR.SEAICE.PAMIP_<exp>.monthly.clim.grb,
-# keeping the headers, packing, month stamps and land flags of the native files.
+# keeping the headers, packing, month stamps and land flags of the native files; only ocean points
+# of the SHiELD land mask change and land points keep the native values (sfcsub.F never reads them).
 # Their paths are stored in state.fntsfc and state.fnaisc, which update_namsfc
 # writes to namsfc when set. fix_src is only read. The option is validated when the
 # case starts, before grid and IC generation; restart segments keep the FIXED/PAMIP
@@ -328,6 +329,8 @@ sm_perturbations: null
 # applied. The same fields, interpolated to the start date, are also
 # regridded onto the tiles (to_fv3_grid in latlon_to_fv3.py, as sm_perturbations) and written to
 # slmsk, tsea, fice, hice and tisfc of sfc_data over non-land points at the cold start.
+# At cold start, pamip_<tag>_sst_change.png and pamip_<tag>_sic_change.png (written minus stock
+# SHiELD file, twelve Robinson panels) are saved to run_dir next to grid_faces.png.
 # Leave it null to keep the native climatologies.
 #
 # pamip_experiment: "1.6"   # null, or the experiment number as quoted text
@@ -350,5 +353,26 @@ sm_perturbations: null
 # excepted): namelist ictm = 20000 and the CO2 table of 2000 is staged. Volcanic aerosol and
 # the solar constant are not changed. The SHiELD settings of each experiment are
 # PAMIP_EXPERIMENTS in src/pamip_experiment.py; the protocol is in templates/pamip_experiments.yaml.
+#
+# pamip_baseline (null = pamip) chooses what the experiment is applied to:
+#   pamip    the PAMIP fields as they are (the protocol).
+#   native   the native SHiELD climatologies (RTGSST 0.083 degree, CFSR sea ice 0.5 degree,
+#            1982-2012) plus the PAMIP perturbation, experiment minus 1.1, regridded from
+#            1 degree. Sea ice is clipped to 0..1; SST is perturbed where the native value lies
+#            in 271.2..313.0 K and kept between the native freezing value and 313.0 K. The
+#            control of this baseline is pamip_experiment "1.1" (no perturbation: the native
+#            fields with the surface-cycle settings of the PAMIP runs); pamip_experiment null
+#            keeps the stock settings and is not a control for it. Files:
+#            RTGSST.PAMIP_native_<exp>.monthly.clim.grb, CFSR.SEAICE.PAMIP_native_<exp>...
+# pamip_fields (null = both) takes both fields, only the SST (sst) or only the sea ice
+# (sic) from the experiment; the other is the control (PAMIP 1.1, or the native field
+# with the native baseline) and "_sst" or "_sic" is added to the file names. The protocol
+# pairs hold the ice-edge SST adjustment, which sst or sic alone leaves out.
+#
+# Examples: native control       pamip_experiment: "1.1", pamip_baseline: native
+#           native + Arctic loss  pamip_experiment: "1.6", pamip_baseline: native
+#           ice perturbation only pamip_experiment: "1.6", pamip_baseline: native, pamip_fields: sic
 
 pamip_experiment: null
+pamip_baseline: null
+pamip_fields: null
