@@ -115,7 +115,7 @@ compute node, or Apptainer does not start.
 | `tools/` | SHiELD build, container build, and shared fixed-dataset maintenance utilities. |
 | `config/examples/` | Example run configurations and overrides (Section 18). |
 | `tests/cases/` | Existing HPC regression cases, retaining their case-local files and directories. |
-| `tests/submit.sh` | Helper for submitting the regression cases from the `tests/` directory. |
+| `tests/submit.sh` | Helper that submits the four PAMIP cases from the `tests/` directory; the other cases are commented out in it. |
 | `bins/` | Default directory for generated native executables. |
 | `containers/` | Default directory for generated container images. |
 | `fix/` | Default directory for static runtime datasets. |
@@ -344,7 +344,7 @@ inputs of the preprocessing image, present only in `orog/20231027`) are still fo
 Downloads go to `fix_src` under the NOAA name, with a link under the name the workflow
 reads; `fix_src` must therefore be writable. The chgres_cube variable maps come from the
 UFS_UTILS fork of the preprocessing image. A run stops only for a required file found
-neither locally nor remotely; `mld_DR003_c1m_reg2.0.grb` and `fix/era5` are not in the
+neither locally nor remotely; `mld_DR003_c1m_reg2.0.grb` and `fix/external/ERA5` are not in the
 bucket and must be staged by hand. Set `UFS_PY_FIX_REMOTE=0` to disable remote lookups.
 
 For CO2 the observed record (`fix_co2_update`) is preferred over `co2dat_4a`, and both over
@@ -358,13 +358,14 @@ whole tree in advance and is independent of the run-time lookup above. It mirror
 `am`, `orog` and `sfc_climo` directories of the NOAA bucket with `aws s3 sync`, keeps the
 newest version of each in `fix/`, removes the pre-generated `C<res>` directories, recreates
 the CO2 and volcanic-aerosol links without the `global_` prefix, and downloads the Cartopy
-Natural Earth data into `fix/carto`. The default destination is the repository's `fix/`
+Natural Earth data into `fix/external/CARTOPY`. The default destination is the repository's `fix/`
 directory, independent of the working directory. Pass `--dest /path/to/fix` to select a
 shared dataset directory and `--skip-carto` to omit the Cartopy download. The utility
 replaces the `am`, `orog`, and `sfc_climo` directories within the selected destination.
 
-The soil moisture climatology used by the perturbation module is
-`fix/era5/sm_monthly_1950_2025.nc`.
+Data that does not come from the NOAA bucket is kept in `fix/external` (`ERA5`, `PAMIP`,
+`AMIP` and `CARTOPY`). `tools/update_fix.py` writes only `CARTOPY` there. The soil moisture
+climatology used by the perturbation module is `fix/external/ERA5/sm_monthly_1950_2025.nc`.
 
 ## 8. Initial conditions and preprocessing
 
@@ -769,7 +770,7 @@ $$X' = (1 - \alpha)\,X + \alpha\,X_\mathrm{ref}$$
 
 Here $\Delta t$ is the length in hours of the previous segment and $\tau$ is `tau_hours`, default 24 hours. The reference
 is the previous perturbed segment, or the climatological mean of `climo_file` (default
-`fix/era5/sm_monthly_1950_2025.nc`) when `use_climo: true`. Holding, `do_hold: true`,
+`fix/external/ERA5/sm_monthly_1950_2025.nc`) when `use_climo: true`. Holding, `do_hold: true`,
 carries the perturbed `target_var` layers of the previous segment forward without
 recomputing; all other surface fields continue from the model restart.
 
@@ -878,7 +879,7 @@ Merging concatenates records along time; it does not average (Section 22).
 The initial driver optionally renders the generated grid through
 `src/fv3_plot_grid.py`. Plotting is a diagnostic step: it reads the
 `C*_grid.tile*.nc` supergrid files from `state.grid`, requires `cartopy` and its Natural
-Earth cache under `fix_src/carto`, and writes to `state.run_dir`. Two figures are produced.
+Earth cache under `fix_src/external/CARTOPY`, and writes to `state.run_dir`. Two figures are produced.
 
 - `grid_faces.png` places one panel per global cubed-sphere face. Each panel is an
   orthographic view centred on the centroid of its own face, with every nest hosted by that
@@ -1099,7 +1100,7 @@ quoted text, for example `pamip_experiment: "1.6"` (present-day SST, future Arct
 `src/pamip_experiment.py`; those with SST and sea-ice boundary files are 1.1
 (control), 1.6, 1.5, 1.3 and 1.4, and their input4MIPs dataset identifiers are in
 `templates/pamip_experiments.yaml`. At the cold start `src/pamip_experiment.py` regrids the
-PAMIP monthly climatologies from `fix_src/PAMIP` (`python tools/download_pamip_amip.py --needed --root <fix_src>`, optionally with `--experiment 1.6` and `--list`) onto the grids
+PAMIP monthly climatologies from `fix_src/external/PAMIP` (`python tools/download_pamip_amip.py --needed --root <fix_src>`, optionally with `--experiment 1.6` and `--list`) onto the grids
 of the native SST and sea-ice GRIB files and writes them to `FIXED/PAMIP` as
 `RTGSST.PAMIP_<exp>.monthly.clim.grb` and `CFSR.SEAICE.PAMIP_<exp>.monthly.clim.grb`, with the
 headers, packing, month stamps and land flags of the native files. Only ocean points of SHiELD's own land mask
@@ -1116,7 +1117,7 @@ source value take the nearest valid value (ocean points only); one regridder ser
 weights for the 0.083 degree SST grid of 9.3 million points take about 3 minutes and 15 GB of memory; the land mask needs a second regridder of the same size, built after the first is released) and written to
 `slmsk`, `tsea`, `fice`, `hice` and `tisfc` of `sfc_data` over non-land points,
 so the initial state agrees with the forcing; the surface cycle repeats this at the first time step. Because `slmsk` then already agrees, `newice` of `sfcsub.F` does not fire at points changing between ice and open water, so its resets are applied there instead: snow (`sheleg`, `snwdph`) 0, roughness `zorl` 1 cm and soil (sea-ice layer) temperature `stc` 271.2 K.
-At the cold start (`restart_no` 0) two figures go to `state.run_dir`, next to `grid_faces.png`: `pamip_<tag>_sst_change.png` and `pamip_<tag>_sic_change.png`, with `<tag>` as in the file names (`PAMIP_native_1.6`, `PAMIP_1.6_sst`, ...). Each has twelve Robinson panels of the written file minus the stock SHiELD file (K for SST, fraction for ice), with one colour scale symmetric about zero; unchanged points, land included, are white. Grids finer than 720 points in longitude are block-averaged for drawing only. The first ensemble member draws them and the others skip them (delete a figure to draw it again); a failure to plot is logged and does not stop the run. They need `cartopy` and the Natural Earth cache in `fix_src/carto`, as `fv3_plot_grid.py`.
+At the cold start (`restart_no` 0) two figures go to `state.run_dir`, next to `grid_faces.png`: `pamip_<tag>_sst_change.png` and `pamip_<tag>_sic_change.png`, with `<tag>` as in the file names (`PAMIP_native_1.6`, `PAMIP_1.6_sst`, ...). Each has twelve Robinson panels of the written file minus the stock SHiELD file (K for SST, fraction for ice), with one colour scale symmetric about zero; unchanged points, land included, are white. Grids finer than 720 points in longitude are block-averaged for drawing only. The first ensemble member draws them and the others skip them (delete a figure to draw it again); a failure to plot is logged and does not stop the run. They need `cartopy` and the Natural Earth cache in `fix_src/external/CARTOPY`, as `fv3_plot_grid.py`.
 Ice thickness of ice that persists is kept; new ice gets 0.2 m. Restart segments keep these files;
 `preprocess_only` exits before they are written. The option is validated when the case
 starts. See `config/examples/run_config.pamip.yaml` and section 11 of `config/run_config.yaml`.
@@ -1134,6 +1135,8 @@ the SST or only the sea ice from the experiment; the other field is the control 
 with the native baseline) and `_sst` or `_sic` is added to the file names. The protocol pairs hold the
 ice-edge SST adjustment, which `sst` or `sic` alone leaves out. Both keys are part of the restart checksum when set.
 
+`external_sst`, `external_sic` and `external_mask` (null by default) give the SST, sea-ice and land-mask climatologies that replace namsfc `FNTSFC`, `FNAISC` and `FNMSKH`, as GRIB paths, absolute or relative to `fix_src`, in the format of the stock files they replace (`am/RTGSST.1982.2012`, `am/CFSR.SEAICE.1982.2012`, `am/seaice_newland.grb`). They can be used without a PAMIP experiment. At the cold start each is copied (the original is neither linked nor changed) to `FIXED/external`, and namsfc points to the copy; a file not given stays the stock one. The three files of one set go together, because the land mask decides which source cells the surface cycle uses and the sea-ice land flags must agree with it. With `pamip_baseline: external` the PAMIP perturbation, experiment minus 1.1, is added to these copies as for `native`: SST and sea ice change at the ocean points of `external_mask` only (a mask on the grid of the SST file needs no regridding; a different grid is regridded and thresholded at 0.5), land keeps the values of the file, and the files are `RTGSST.PAMIP_external_<exp>.monthly.clim.grb` and `CFSR.SEAICE.PAMIP_external_<exp>.monthly.clim.grb`. The baseline needs all three files set to existing files, otherwise the case stops before grid generation. With `pamip_baseline` `pamip` or `native` the files of the experiment replace the SST and sea-ice files and a warning is logged. The paths are not part of the restart checksum. `tools/esa_sst.py` builds a set from the ESA SST CCI v3.0 climatology in `fix_src/external/ESA` (download, regridding and format are in its module docstring), for example `external_sst: external/ESA/sst.ESACCI_1991_2020.monthly.clim.grb`.
+
 Run 1.1 and 1.6 first (1.6 minus 1.1 isolates the Arctic sea-ice forcing), then 1.5 and 1.3; 1.4 is a Tier 2
 experiment. A run of days only checks that the files are read. The PAMIP protocol is a 14-month
 run from 1 April 2000 with the first two months discarded, analysed over at least 100 members,
@@ -1146,7 +1149,7 @@ model year. Volcanic aerosol and solar constant are not changed. The SHiELD name
 each experiment (`ictm`) are in `PAMIP_EXPERIMENTS`; tier, start date, length and spin-up are described in
 `templates/pamip_experiments.yaml`.
 
-Four test cases run twelve one-month segments from 1 April 2024 with `dt_atmos` 1200 s, `k_split` 3 and `n_split` 6: `tests/cases/pamip_ctrl` (1.1), `tests/cases/pamip_piarcsic` (1.5) and `tests/cases/pamip_futarcsic` (1.6), which use `pamip_baseline: native` and differ only in `pamip_experiment`, and `tests/cases/pamip_native` (null, the stock climatologies and surface-cycle settings, a baseline of the stock method). The first three need the PAMIP files in `fix_src/PAMIP` (`tools/download_pamip_amip.py`). They are listed in `tests/submit.sh`.
+Four test cases run twelve one-month segments from 1 January 2023 with `dt_atmos` 1200 s, `k_split` 3 and `n_split` 6: `tests/cases/pamip_ctrl` (1.1), `tests/cases/pamip_piarcsic` (1.5) and `tests/cases/pamip_futarcsic` (1.6), which use `pamip_baseline: native` and differ only in `pamip_experiment`, and `tests/cases/pamip_native` (null, the stock climatologies and surface-cycle settings, a baseline of the stock method). The first three need the PAMIP files in `fix_src/external/PAMIP` (`tools/download_pamip_amip.py`). They are listed in `tests/submit.sh`.
 
 ## 22. Monthly runs
 
