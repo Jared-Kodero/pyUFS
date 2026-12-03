@@ -18,35 +18,19 @@ from fv3_runtime import fix_file, get_launcher, log
 from fv3_state import state
 from fv3_utils import find_tool, open_yaml, run_cmd, write_nml
 
-# NI, NJ, bathymetry, edits and mask edit per resolution (cpld_gridgen.sh).
-RESOLUTIONS = {
-    "500": (72, 35, "ocean_topog.nc", "none", False),
-    "100": (360, 320, "topog.nc", "topo_edits_011818.nc", True),
-    "050": (720, 576, "ocean_topog.nc", "none", False),
-    "025": (1440, 1080, "ocean_topog.nc", "All_edits.nc", False),
-}
-# Destination rectilinear grids of the post weights, per resolution.
-RECTS = {
-    "5p0": "36,72",
-    "1p0": "181,360",
-    "0p5": "361,720",
-    "0p25": "721,1440",
-}
-POST_RECTS = {
-    "500": ["5p0"],
-    "100": ["5p0", "1p0"],
-    "050": ["5p0", "1p0", "0p5"],
-    "025": ["5p0", "1p0", "0p5", "0p25"],
-}
 
+def gridgen_res(config: dict) -> str:
+    """cpld_gridgen_res as '100' from 100, '100' or 'mx100'; '025' from 25.
 
-def gridgen_res(value: object) -> str:
-    """'100' from 100, '100' or 'mx100'; '025' from 25."""
-    res = f"{int(str(value).removeprefix('mx')):03d}"
-    if res not in RESOLUTIONS:
-        raise ValueError(
-            f"cpld_gridgen_res must be one of {sorted(RESOLUTIONS)}, got {value}"
-        )
+    cpld_gridgen_grids must define that grid and 025, which is generated first.
+    """
+    res = f"{int(str(config['cpld_gridgen_res']).removeprefix('mx')):03d}"
+    grids = config["cpld_gridgen_grids"]
+    for name in (res, "025"):
+        if name not in grids:
+            raise ValueError(
+                f"cpld_gridgen_grids must define {name}, got {sorted(grids)}"
+            )
     return res
 
 
@@ -72,10 +56,10 @@ def _atm_mosaic(fv3_dir: Path) -> str:
     return atmres
 
 
-def _gridgen(
-    res: str, out_dir: Path, fv3_dir: Path, atmres: str, postwgts: bool
-) -> None:
-    ni, nj, topog, edits, maskedit = RESOLUTIONS[res]
+def _gridgen(res: str, out_dir: Path, fv3_dir: Path, atmres: str, config: dict) -> None:
+    grid = config["cpld_gridgen_grids"][res]
+    topog, edits = grid["topofile"], grid["editsfile"]
+    postwgts = bool(config["cpld_gridgen_postwgts"])
     src = fix_file(f"mom6/{res}/ocean_hgrid.nc").parent
     for name in ("ocean_mask.nc", topog) + (() if edits == "none" else (edits,)):
         fix_file(f"mom6/{res}/{name}")
@@ -83,13 +67,14 @@ def _gridgen(
     log_file = state.logs / f"cpld_gridgen_mx{res}.log"
     if postwgts:
         ncremap = find_tool("ncremap")
-        for rect in POST_RECTS[res]:
+        for rect in grid["post_rects"]:
+            latlon = config["cpld_gridgen_rects"][rect]
             cmd = [
                 ncremap,
                 "-g",
                 str(out_dir / f"rect.{rect}_SCRIP.nc"),
                 "-G",
-                f"latlon={RECTS[rect]}#lon_typ=grn_ctr#lat_typ=cap",
+                f"latlon={latlon}#lon_typ=grn_ctr#lat_typ=cap",
             ]
             result, msgs = run_cmd(cmd, cwd=out_dir, stdout=log_file, stderr=log_file)
             if result != 0:
@@ -105,8 +90,8 @@ def _gridgen(
         (out_dir / name).symlink_to(Path(target).resolve())
     nml = {
         "grid_nml": {
-            "ni": ni,
-            "nj": nj,
+            "ni": grid["ni"],
+            "nj": grid["nj"],
             "dirsrc": f"mom6_{res}",
             "dirout": ".",
             "fv3dir": "fv3",
@@ -115,8 +100,8 @@ def _gridgen(
             "res": res,
             "atmres": atmres,
             "npx": int(state.c_res),
-            "editmask": maskedit,
-            "debug": False,
+            "editmask": grid["editmask"],
+            "debug": bool(config["cpld_gridgen_debug"]),
             "do_postwgts": postwgts,
         }
     }
@@ -160,12 +145,11 @@ def run_cpld_gridgen() -> None:
         return
     config = open_yaml(state.case_dir / "cpld_gridgen.yaml")
     res = config["cpld_gridgen_res"]
-    postwgts = bool(config["cpld_gridgen_postwgts"])
     out_dir = Path(state.ic_data) / "cpld_gridgen"
     out_dir.mkdir(parents=True, exist_ok=True)
     fv3_dir = Path(state.tmp) / "cpld_gridgen"
     atmres = _atm_mosaic(fv3_dir)
     if res != "025" and not (out_dir / "Ct.mx025_SCRIP.nc").exists():
-        _gridgen("025", out_dir, fv3_dir, atmres, postwgts)
-    _gridgen(res, out_dir, fv3_dir, atmres, postwgts)
+        _gridgen("025", out_dir, fv3_dir, atmres, config)
+    _gridgen(res, out_dir, fv3_dir, atmres, config)
     shutil.rmtree(fv3_dir, ignore_errors=True)

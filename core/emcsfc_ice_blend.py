@@ -35,7 +35,7 @@ def run_ice_blend(work_dir: Path) -> Path:
     tools = {
         name: find_tool(name) for name in ("wgrib2", "cnvgrib", "copygb2", "copygb")
     }
-    mask = fix_file("am/emcsfc_gland5min.grib2")
+    mask = fix_file(config["ice_blend_land_mask"])
 
     shutil.rmtree(work_dir, ignore_errors=True)
     work_dir.mkdir(parents=True)
@@ -66,7 +66,7 @@ def run_ice_blend(work_dir: Path) -> Path:
         [
             tools["copygb2"],
             "-x",
-            "-i3",
+            f"-i{config['ice_blend_interp_option']}",
             "-g",
             GRID173,
             "ims.icec.grib2",
