@@ -184,7 +184,7 @@ def validate_pyufs_options() -> dict[str, dict]:
         if name in configs and state.gtype not in GLOBAL_GTYPES:
             raise ValueError(f"run_{name} supports gtype {', '.join(GLOBAL_GTYPES)}")
     if "cpld_gridgen" in configs:
-        res = gridgen_res(configs["cpld_gridgen"]["cpld_gridgen_res"])
+        res = gridgen_res(configs["cpld_gridgen"])
         configs["cpld_gridgen"]["cpld_gridgen_res"] = res
     return configs
 

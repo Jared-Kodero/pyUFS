@@ -2,3 +2,5 @@
 # run_emcsfc_snow: true, and leave global_cycle_snow_file unset.
 ims_snow_file: /data/ims/ims_snow.grib2
 afwa_snow_global_file: null
+snow_cvr_threshold: 50.0
+snow_min_depth: 0.05

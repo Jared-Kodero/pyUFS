@@ -77,7 +77,7 @@ Precedence: defaults in `config/chgres_cube.yaml`, then workflow-derived values,
 
 ## Optional UFS_UTILS preprocessing
 
-Off by default; run after `chgres_cube` on a generated cold start. Each `run_*` switch is set in `run_config.yaml`, and its tool is configured by `<tool>.yaml` in the submission directory: `global_cycle.yaml`, `emcsfc_snow.yaml`, `emcsfc_ice_blend.yaml` or `cpld_gridgen.yaml`. As for `chgres_cube`, `config/<tool>.yaml` holds the defaults and the only valid keys, null values keep the default, keys may be flat or under one `config:` mapping, and unknown keys fail preprocessing. The configs are read and checked before grid generation. The resolved settings are written to the case directory, the archive and `restart.tar.gz`.
+Off by default; run after `chgres_cube` on a generated cold start. Each `run_*` switch is set in `run_config.yaml`, and its tool is configured by `<tool>.yaml` in the submission directory: `global_cycle.yaml`, `emcsfc_snow.yaml`, `emcsfc_ice_blend.yaml` or `cpld_gridgen.yaml`. As for `chgres_cube`, `config/<tool>.yaml` holds the defaults and the only valid keys, null values keep the default, keys may be flat or under one `config:` mapping, and unknown keys fail preprocessing. A mapping value (`cpld_gridgen_grids`, `cpld_gridgen_rects`, `global_cycle_vars`) replaces the default mapping as a whole. The configs are read and checked before grid generation. The resolved settings are written to the case directory, the archive and `restart.tar.gz`.
 
 | Switch | Purpose, keys and requirements |
 | --- | --- |

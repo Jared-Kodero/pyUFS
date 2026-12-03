@@ -2,3 +2,5 @@
 # here define the full set a user config may override; null means "unset".
 ims_ice_file: null # IMS ice cover [GRIB1/2]; required.
 five_min_ice_file: null # MMAB 5-minute ice concentration [GRIB2]; required.
+ice_blend_land_mask: am/emcsfc_gland5min.grib2 # 5-minute land mask, relative to fix_src.
+ice_blend_interp_option: 3 # copygb2 -i option for IMS to 5-minute; 3 = budget.

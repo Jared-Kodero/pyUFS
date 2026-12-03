@@ -1,9 +1,9 @@
-"""emcsfc_snow2mdl (UFS_UTILS): snow analysis on the T1534 Gaussian grid.
+"""emcsfc_snow2mdl (UFS_UTILS): snow analysis on a Gaussian grid.
 
 Follows ush/emcsfc_snow.sh: the IMS snow cover (and optional AFWA snow
 depth) is interpolated to the grid of the global_slmask, latitude and
 longitude files, and written as GRIB1 for global_cycle (FNSNOA). The output
-is dated by the IMS file, at 00 UTC as in the script.
+is dated by the IMS file, at the hour snow_grib_hour.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from fv3_runtime import fix_file, log
 from fv3_state import state
 from fv3_utils import find_tool, open_yaml, run_cmd
 
-MODEL_GRID = "t1534.3072.1536"
 OUTPUT = "snogrb_model"
 
 
@@ -63,14 +62,16 @@ def run_emcsfc_snow(work_dir: Path) -> Path:
     ims = _link(work_dir, "ims_snow", config["ims_snow_file"])
     year, month, day = grib_date(work_dir / ims)
 
+    model_grid = config["snow_model_grid"]
+    climo = config["snow_climo_qc_name"]
     am = {
         name: _link(work_dir, name, fix_file(f"am/{name}"))
         for name in (
-            f"global_slmask.{MODEL_GRID}.grb",
-            f"global_latitudes.{MODEL_GRID}.grb",
-            f"global_longitudes.{MODEL_GRID}.grb",
-            f"global_lonsperlat.{MODEL_GRID}.txt",
-            "emcsfc_snow_cover_climo.grib2",
+            f"global_slmask.{model_grid}.grb",
+            f"global_latitudes.{model_grid}.grb",
+            f"global_longitudes.{model_grid}.grb",
+            f"global_lonsperlat.{model_grid}.txt",
+            climo,
         )
     }
     groups = {
@@ -90,24 +91,24 @@ def run_emcsfc_snow(work_dir: Path) -> Path:
             "afwa_lsmask_nh_file": "",
             "afwa_lsmask_sh_file": "",
         },
-        "qc": {"climo_qc_file": am["emcsfc_snow_cover_climo.grib2"]},
+        "qc": {"climo_qc_file": am[climo]},
         "model_specs": {
-            "model_lat_file": am[f"global_latitudes.{MODEL_GRID}.grb"],
-            "model_lon_file": am[f"global_longitudes.{MODEL_GRID}.grb"],
-            "model_lsmask_file": am[f"global_slmask.{MODEL_GRID}.grb"],
-            "gfs_lpl_file": am[f"global_lonsperlat.{MODEL_GRID}.txt"],
+            "model_lat_file": am[f"global_latitudes.{model_grid}.grb"],
+            "model_lon_file": am[f"global_longitudes.{model_grid}.grb"],
+            "model_lsmask_file": am[f"global_slmask.{model_grid}.grb"],
+            "gfs_lpl_file": am[f"global_lonsperlat.{model_grid}.txt"],
         },
         "output_data": {"model_snow_file": f"./{OUTPUT}", "output_grib2": False},
         "output_grib_time": {
             "grib_year": year,
             "grib_month": month,
             "grib_day": day,
-            "grib_hour": 0,
+            "grib_hour": config["snow_grib_hour"],
         },
         "parameters": {
-            "lat_threshold": 55.0,
-            "min_snow_depth": 0.05,
-            "snow_cvr_threshold": 50.0,
+            "lat_threshold": float(config["snow_lat_threshold"]),
+            "min_snow_depth": float(config["snow_min_depth"]),
+            "snow_cvr_threshold": float(config["snow_cvr_threshold"]),
         },
     }
     text = ""

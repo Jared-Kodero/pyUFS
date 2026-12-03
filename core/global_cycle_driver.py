@@ -74,8 +74,10 @@ def run_surface_cycle() -> None:
             raise FileNotFoundError(f"global_cycle {name} analysis not found: {value}")
         log.info("global_cycle %s analysis: %s", name, value or "none (climatology)")
 
-    namsfc = namsfc_entries(sst, ice, snow, config["global_cycle_vars"])
+    namsfc = namsfc_entries(sst, ice, snow, config)
     work = Path(state.tmp) / "global_cycle"
     for label, files in surface_domains():
-        run_global_cycle(label, files, work / label, namsfc, state.init_datetime)
+        run_global_cycle(
+            label, files, work / label, namsfc, state.init_datetime, config
+        )
     shutil.rmtree(work, ignore_errors=True)

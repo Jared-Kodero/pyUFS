@@ -181,11 +181,13 @@ run_cpld_gridgen: true
 # global_cycle.yaml (optional); snow and ice come from the two tools below
 global_cycle_sst_file: /data/analysis/sst.grb
 global_cycle_vars: {FSNOL: -2.0, FSNOS: 99999.0}
+global_cycle_deltsfc: 6.0
 ```
 
 ```yaml
 # emcsfc_snow.yaml
 ims_snow_file: /data/ims/ims_snow.grib2
+snow_cvr_threshold: 50.0
 ```
 
 ```yaml

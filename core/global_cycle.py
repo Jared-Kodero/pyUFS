@@ -21,16 +21,11 @@ from fv3_state import state
 from fv3_update_fix import NAMSFC_FILES
 from fv3_utils import run_cmd
 
-# Relaxation settings of ush/global_cycle.sh (FSLPL, FSOTL, FVETL, FSMCL2).
-RELAXATION = {"FSLPL": 99999.0, "FSOTL": 99999.0, "FVETL": 99999.0}
-FSMCL2 = 60.0
-
-# NAMCYC settings of ush/global_cycle.sh and global_cycle_driver.sh. ialb,
-# isot and ivegsrc match gfs_physics_nml in templates/<release>.input_nml.yaml.
-DELTSFC = 6.0
+# NAMCYC settings of ush/global_cycle.sh and global_cycle_driver.sh that the
+# workflow fixes. ialb, isot and ivegsrc match gfs_physics_nml in
+# templates/<release>.input_nml.yaml; donst and do_lndinc have no input files.
 NAMCYC = {
     "ialb": 1,
-    "use_ufo": True,
     "donst": "NO",
     "do_sfccycle": True,
     "do_lndinc": False,
@@ -40,8 +35,6 @@ NAMCYC = {
     "zsea2_mm": 0,
     "max_tasks": 99999,
 }
-
-SALCLM = "am/global_salclm.t1534.3072.1536.nc"
 
 
 def _value(v: object) -> str:
@@ -61,7 +54,7 @@ def _group(name: str, entries: dict) -> str:
 
 
 def namsfc_entries(
-    sst: str | None, ice: str | None, snow: str | None, extra: dict | None
+    sst: str | None, ice: str | None, snow: str | None, config: dict
 ) -> dict:
     """NAMSFC: the climatologies of the model's surface cycling, the analyses.
 
@@ -81,10 +74,11 @@ def namsfc_entries(
     entries["FNACNA"] = str(ice or "")
     entries["FNSNOA"] = str(snow or "")
     entries["LDEBUG"] = False
-    entries.update(RELAXATION)
+    for key in ("FSLPL", "FSOTL", "FVETL"):
+        entries[key] = float(config[f"global_cycle_{key.lower()}"])
     for k in (2, 3, 4):
-        entries[f"FSMCL({k})"] = FSMCL2
-    for key, value in (extra or {}).items():
+        entries[f"FSMCL({k})"] = float(config["global_cycle_fsmcl2"])
+    for key, value in (config["global_cycle_vars"] or {}).items():
         entries[str(key).upper()] = value
     return entries
 
@@ -104,6 +98,7 @@ def run_global_cycle(
     work_dir: Path,
     namsfc: dict,
     valid: pd.Timestamp,
+    config: dict,
 ) -> None:
     """Update the surface files of `files` [(sfc, grid, orog), ...] in place.
 
@@ -128,7 +123,7 @@ def run_global_cycle(
         shutil.copyfile(sfc, work_dir / f"fnbgso.{n:03d}")
 
     (work_dir / "sstclm").symlink_to(namsfc["FNTSFC"])
-    salclm = fix_file(SALCLM, required=False)
+    salclm = fix_file(config["global_cycle_salclm"], required=False)
     if salclm is not None:
         (work_dir / "salclm").symlink_to(salclm)
 
@@ -141,7 +136,8 @@ def run_global_cycle(
         "id": valid.day,
         "ih": valid.hour,
         "fh": 0.0,
-        "deltsfc": DELTSFC,
+        "deltsfc": float(config["global_cycle_deltsfc"]),
+        "use_ufo": bool(config["global_cycle_use_ufo"]),
         **NAMCYC,
     }
     namsfcd = {"NST_FILE": "NULL", "LND_SOI_FILE": "NULL", "DO_SNO_INC": False}

@@ -3,4 +3,11 @@
 global_cycle_sst_file: null # SST analysis [GRIB1]; null disables.
 global_cycle_ice_file: null # Sea-ice concentration analysis [GRIB1]; null disables.
 global_cycle_snow_file: null # Snow analysis [GRIB1]; null disables.
+global_cycle_deltsfc: 6.0 # [h] NAMCYC cycling frequency.
+global_cycle_use_ufo: true # Adjust SST and soil substrate temperature for filtered vs unfiltered terrain.
+global_cycle_fslpl: 99999.0 # NAMSFC relaxation settings of ush/global_cycle.sh.
+global_cycle_fsotl: 99999.0
+global_cycle_fvetl: 99999.0
+global_cycle_fsmcl2: 60.0 # Applied to FSMCL(2), FSMCL(3) and FSMCL(4).
+global_cycle_salclm: am/global_salclm.t1534.3072.1536.nc # Salinity climatology, relative to fix_src; optional.
 global_cycle_vars: { FSNOL: -2.0, FSNOS: 99999.0 } # Additional NAMSFC CYCLVARS values.
