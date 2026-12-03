@@ -1,6 +1,7 @@
-"""Keep pyUFS/bin, pyUFS/fix and pyUFS/conda_env as symlinks to directories in the parent of pyUFS.
+#!/usr/bin/env python3
+"""Keep pyUFS/bin, pyUFS/fix and pyUFS/envs as symlinks to directories in the parent of pyUFS.
 
-Run as a script it links conda_env."""
+Run as a script it links envs."""
 
 from __future__ import annotations
 
@@ -38,4 +39,4 @@ def link_parent_dir(name: str, create: bool) -> Path:
 
 
 if __name__ == "__main__":
-    print(link_parent_dir("conda_env", create=False))
+    print(link_parent_dir("envs", create=False))

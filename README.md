@@ -1,228 +1,366 @@
-# pyUFS HPC Run Guide
+# pyUFS
 
-`pyUFS` runs GFDL SHiELD on SLURM clusters such as Oscar without the standard UFS directory layout. It generates or stages grids and initial conditions, runs SHiELD, regrids history files, and manages restarts, ensembles, and archives. The case configuration is `run_config.yaml`; case-local namelists and preprocessing override files customize the generated inputs.
+Run GFDL SHiELD on SLURM clusters (such as Oscar): grid and IC generation, model run, lat-lon regridding, restarts, ensembles and archiving. One `run_config.yaml` per case.
 
-## 1. Quick start
+All keys and defaults: [`config/run_config.yaml`](config/run_config.yaml). Details: [`docs/internals.md`](docs/internals.md).
 
-**Native setup** is required for multi-node SHiELD runs. From the pyUFS repository root, in an interactive session (`interact`) because the builds are heavy:
-
-```bash
-./setup_all.sh --all                   # SHiELD 202411 (default)
-./setup_all.sh --all --release 202604  # SHiELD 202604
-```
-
-This creates the `pyufs` conda environment, builds SHiELD and UFS_UTILS, and updates the `fix/` datasets. `--release` affects only the SHiELD build and `-j` only the UFS_UTILS build. Only `shield_exe` must be native; `ufs_bin_dir` is optional (see Section 2). Set `shield_exe` (and `ufs_bin_dir`, if used) in your case configuration to the installed paths reported by the scripts.
-
-The defaults point to lab paths under `/oscar/data/deeps/...`. Outside the lab, override `fix_src`, `shield_exe`, `containers_root`, `shield_image`, `preprocess_image`, `case_root` and `archive_root` in your case configuration.
-
-Create and submit a case:
+## 1. Install (once, on a compute node)
 
 ```bash
-mkdir -p ~/cases/test
-cp config/examples/run_config.uniform.yaml ~/cases/test/run_config.yaml
-cd ~/cases/test
-# Edit run_config.yaml (paths, grid, dates, resources, run length).
-/path/to/pyUFS/case_submit.sh
+cd /path/to/pyUFS
+./setup_all.sh --all                                    # env, SHiELD 202411, UFS_UTILS, fix data
+./setup_all.sh --all --release 202411 202604            # both SHiELD releases
+./setup_all.sh --skip-env --skip-fix --release 202604   # add a release later
+./setup_all.sh --skip-shield --skip-ufs --skip-fix      # envs/pyufs only (required to submit)
 ```
 
-Submit **from the case directory**. `case_submit.sh` validates the YAML, applies defaults from `config/shared/run_config.yaml` and `config/<release>/run_config.yaml`, and submits through `sbatch`. The driver log defaults to `shield_driver.log`.
-
-Missing images are built automatically (requires internet access and several GB of scratch). `SHIELD_TAG` and `PREPROCESS_TAG` select non-default image tags; the image manifest records sources and checksums. To build them separately:
-
-```bash
-CONTAINERS_DIR=/path/to/containers TMP_DIR=/scratch bash tools/install_images.sh
-```
-
-A host `python3` with PyYAML is required for submission. The `run` symlink points to the working case while a job is active and to its archive after archiving.
-
-## 2. SHiELD releases and execution modes
-
-One checkout supports both releases; **`202411` is the default**.
-
-| | `202411` | `202604` |
-| --- | --- | --- |
-| Model source | `FV3-202411-public` | `FV3-202604-public` |
-| FMS / FMSCoupler | `2024.03` / `2024.03.01` | `2026.01` / `2026.01` |
-| Coupler driver | `FMSCoupler/SHiELD` | `FMSCoupler/full` |
-| Coupler namelist key | `dt_ocean` | `dt_cpld` |
-| Release settings | `config/202411/run_config.yaml` | `config/202604/run_config.yaml` |
-| Namelist templates | `templates/202411/` | `templates/202604/` |
-
-Select the newer release with `shield_release: "202604"`. **Use `dt_cpld` in `run_config.yaml` for either release**: pyUFS writes `dt_ocean` for `202411`. Rename `dt_ocean` to `dt_cpld` in older case configurations. The release must match the executable. Case-local `input.nml`/`input.yaml` overrides are passed through unchanged, including any coupler keys; use the key expected by that release in these files. The `202604` full-coupler templates disable coupled land, ocean, and flux components while SHiELD surface physics remains active.
-
-Execution mode is selected independently for the model and preprocessing:
-
-| Setting | Behavior |
-| --- | --- |
-| `shield_exe: /path/to/executable` | Run native SHiELD; required for multiple nodes. |
-| `shield_exe: ""` | Use the SHiELD container; single node only. |
-| `shield_exe: null` | Use the executable configured in the repository defaults. |
-| `ufs_bin_dir: /path/to/bin/preprocessing` | Native UFS_UTILS using the `conda_env/pyufs` environment; MPI programs run as SLURM steps. |
-| `ufs_bin_dir: null` or `""` | Run UFS_UTILS and regridding in `preprocess.sif`. |
-
-Host `modules` (default: `hpcx-mpi`, `netcdf-mpi`, `libyaml`) are loaded for native execution. In container mode, every `container_bindpath` must exist on the compute nodes. `shield.sif` uses the `202411` build, so use a matching native executable for `202604`.
-
-## 3. Configuration
-
-Copy an example from [`config/examples/`](config/examples/) and override only the required settings. The full list of accepted keys and defaults is in [`config/shared/run_config.yaml`](config/shared/run_config.yaml), which each release file (`config/<release>/run_config.yaml`) includes and overrides for `shield_release`, `shield_exe` and `dt_cpld`. Unknown keys cause submission to fail. Relative paths resolve from the submission directory; `~` and environment variables are expanded in paths.
-
-### Paths and SLURM resources
-
-| Key | Description / default |
-| --- | --- |
-| `fix_src` | Writable static-data tree (`fix/`); must exist. |
-| `case_root` | Scratch root, default `/jobtmp/$USER/gfdl_shield`. Must not contain the submission directory. |
-| `archive_root`, `archive_subdir` | Archive destination; `archive_subdir` required if `archive_data: true`. |
-| `containers_root`, `shield_image`, `preprocess_image`, `container_bindpath` | Container storage, image paths, and bind mounts. |
-| `n_nodes`, `n_cpus`, `n_cpus_per_task` | Default: 4 nodes, 192 total MPI tasks, 1 CPU per task. Tasks are rounded down to a multiple of nodes. |
-| `walltime`, `partition` | Default: 24 hours, `batch`. |
-| `job_mem_gb`, `constraint_node`, `exclusive_node` | Optional memory, node constraint, and exclusive allocation; `job_mem_gb` is total GB, translated to per-CPU memory on multi-node jobs. |
-| `sbatch_options` | Extra raw `sbatch` arguments, e.g. `"--account=myproj"`. |
-| `logfile` | Driver log basename, default `shield_driver`. |
-
-Jobs are named `<parent>.<case>` (`.MEMnn` appended for ensembles). Working cases live at `<case_root>/<parent>/<case>`. After preprocessing and running, the case may contain `FIXED/`, `GRID/`, `IC/`, `INPUT/`, `LOGS/`, `OUTPUT/`, `RESTART/`, `HIST/`, and `TMP/`.
-
-### Experiment and model settings
-
-| Key | Description |
-| --- | --- |
-| `case_name`, `description`, `fv3_debug` | Identifier (defaults to directory name), experiment label, and verbose model diagnostics. |
-| `init_datetime` | Initial-condition cycle in UTC, `YYYYMMDDHHZ`, hour 00, 06, 12, or 18. |
-| `forecast_hour` | Lead time of the selected GFS/HRRR cycle; model starts at cycle plus lead. |
-| `run_length`, `run_length_units` | Segment duration in `hours` (default), `days`, `months`, or `years`. |
-| `resubmit` | Additional segments: total segments = `resubmit + 1`. |
-| `generate_ic_data`, `external_ic_dir` | Generate ICs or reuse a staged case (Section 5). |
-| `preprocess_only`, `preprocess_grid_only`, `preprocess_orog_only` | Stop after preparing the specified inputs. |
-| `c_res`, `gtype`, `levels` | Horizontal resolution, grid type, hybrid vertical level count. |
-| `dt_atmos`, `dt_cpld`, `k_split`, `n_split` | Time steps and dynamical subcycling (Section 7). |
-| `do_deep` | Keep deep convection active on grids ≤4 km when `true`; otherwise disabled there. |
-| `lake_cutoff`, `add_lake`, `make_gsl_orog` | Surface fractions, lake data, optional GSL orography. |
-| `merge_freq`, `pack_output`, `use_modern_diag` | Regridding merge interval, int16 packing, modern diagnostic tables. |
-| `archive_data` | Archive the final segment and its restart files. |
-| `ensemble_run`, `n_ensembles`, `skip_ensembles` | Ensemble controls (Section 10). |
-| `plugins_config` | Path to a separate plugin YAML (Section 11). |
-
-Month/year lengths use calendar months (one year = 12 months). For calendar-month segments, the start day must be 28 or earlier. Regional runs also require **segment start times divisible by 3 hours** for lateral boundary updates. `continue_run` is set by the driver and should not be set manually.
-
-## 4. Horizontal grids
-
-Supported resolutions: `C48`, `C96`, `C192`, `C384`, `C768`, `C1152`, `C3072` (integers are also accepted). Approximate global spacing is 100 km at C96, 50 km at C192, 25 km at C384, 13 km at C768, and 3 km at C3072.
-
-| `gtype` | Required or relevant settings |
-| --- | --- |
-| `uniform` | Standard six-face cubed sphere. |
-| `stretch` | `target_lon`, `target_lat`, `stretch_factor` (>1 refines the target). |
-| `nest` | `refine_ratio`, `parent_tile`, `halo`, and `lon_min`, `lon_max`, `lat_min`, `lat_max` for each nest. |
-| `regional_gfdl` | Bounding box, `refine_ratio`, target center; equivalent global resolution is computed. |
-| `regional_esg` | `target_lon/lat`, `idim`, `jdim`, `delx`, `dely` (supergrid degrees). |
-
-For nests, give one bounding box per `refine_ratio` entry; mismatched list lengths fail preprocessing. All nests are generated in one `make_hgrid --nest_grids` call. Boxes contained within their predecessors form a telescoping chain (effective refinement is the product of ratios); otherwise they are same-level nests. Bounds are rounded outward to whole parent cells, and each nest must remain `halo` parent cells inside its parent tile. A list of `parent_tile` values selects the host for independent nests; the first value applies to the outer nest in a telescoping chain. The grid rotates so the first box is centred on tile 6 (the usual `parent_tile`). Boxes may cross 0° or 180° longitude. Regional grids require `halo: 3`; `regional_esg` model spacing is twice `delx` and `dely`.
-
-### Editing generated grid or orography files
-
-For `uniform`, `stretch`, and `nest` cases, staged files can be edited and reused:
-
-1. Set `preprocess_grid_only: true`, submit, and edit the NetCDF tiles in `IC/grid/`. Keep grid/mosaic filenames and geometry consistent. Set the option back to `false` and resubmit.
-2. To edit terrain, set `preprocess_orog_only: true`, submit, and edit `IC/orography/oro.C<c_res>.tile*.nc`. Modify `orog_raw` and `orog_filt` consistently; the latter is read by the dynamical core. Then disable the option and resubmit.
-3. Keep `generate_ic_data: true`. Staged grids are accepted only if settings in `.grid_settings.yaml` still match. Back up originals before editing.
-
-The grid-only and orography-only modes imply `preprocess_only`. Regional grids do not use this staging workflow. The topography filter is applied during generation on global tiles; edited staged files are reused directly.
-
-## 5. Static datasets and initial conditions
-
-### 5.1 Static datasets (`fix/`)
-
-`fix_src` points to a writable static-data tree holding terrain, climatologies, lookup tables, and surface inputs. Missing files are searched by NOAA filename in `fix_src` and then in the NOAA public bucket, newest version first. Successful downloads are stored in `fix_src`. A run stops if a required file is unavailable. `UFS_PY_FIX_REMOTE=0` disables remote lookups.
-
-To populate `fix/` in advance:
-
-```bash
-python tools/update_fix.py --dest /path/to/fix
-# Use --skip-carto to omit Cartopy data.
-```
-
-The updater mirrors `am/`, `orog/`, and `sfc_climo/`, fixes CO2/aerosol links, and fetches Cartopy data. The repository `fix/` entry is a symlink; if it does not resolve on your system, repoint it with `ln -sfn /path/to/fix fix` from the repository root. Non-bucket data such as `mld_DR003_c1m_reg2.0.grb` and external ERA5/PAMIP datasets must be staged separately under `fix/external/` or their expected locations. If the selected model year has no CO2 table, the latest earlier year is used with a warning.
-
-### 5.2 GRIB2 sources and `chgres_cube`
-
-With `generate_ic_data: true` (default), pyUFS creates the grid and orography, retrieves GRIB2 fields, then runs `chgres_cube` for each domain. Sources are selected **per domain**:
-
-| Domain | Atmosphere | Surface | `chgres_cube` conversions |
-| --- | --- | --- | --- |
-| Global | GFS | GFS | One |
-| Regional | GFS | GFS | One |
-| Nest within HRRR coverage | HRRR | GFS | Two: atmosphere and surface |
-| Nest outside HRRR coverage | GFS (automatic fallback) | GFS | One |
-
-GFS always provides surface fields because HRRR lacks the required soil levels. Downloads retry using NOAA AWS S3 or NCAR GDEX for GFS, and NOAA AWS S3 or Google Cloud Storage for HRRR.
-
-`init_datetime` selects the source forecast cycle; `forecast_hour: 0` uses its analysis. A nonzero `forecast_hour` starts the model at `init_datetime + forecast_hour`. Regional lateral boundaries use that **same cycle** at leads `forecast_hour`, `+3`, `+6`, and so forth, so `forecast_hour` must be divisible by 3 and data must exist through the final boundary lead (GFS: hourly through f120, three-hourly through f384).
-
-### 5.3 `chgres_cube` overrides
-
-Add optional domain-specific files **in the submission directory**:
-
-| Domain | YAML override | Also recognized |
-| --- | --- | --- |
-| Global or regional | `chgres_cube.yaml` | `fort.41` |
-| First nest | `chgres_cube_nest02.yaml` | `fort_nest02.41` |
-| Second nest | `chgres_cube_nest03.yaml` | `fort_nest03.41` |
-
-Copy [`templates/chgres_cube.yaml`](templates/chgres_cube.yaml) and set only the required keys. An unset or `null` value leaves the workflow-generated value unchanged. YAML keys can be flat or nested inside a single `config:` mapping; unknown keys fail preprocessing and identify the offending file. For example:
+Put the printed paths in your case:
 
 ```yaml
-external_model: HRRR
-nsoill_out: 9
-vgfrc_from_climo: false
+shield_exe: /path/to/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
+ufs_bin_dir: /path/to/bin/preprocessing
 ```
 
-`external_model` controls **atmospheric** input selection:
-
-| Value | Behavior |
-| --- | --- |
-| Omitted on a nest | Try HRRR, fall back to GFS outside HRRR coverage. |
-| `GFS` | Force GFS for that domain. |
-| `HRRR` | Require HRRR; error outside its coverage. Also allowed for regional domains, but invalid for a global domain. |
-
-Surface fields remain GFS. The workflow controls `convert_atm`, `convert_sfc`, and `convert_nst` for nested and regional grids, and ignores user-supplied values for these switches; other settings remain overridable. The default land-surface options follow UFS_UTILS except `tg3_from_soil: true`, which initializes deep-soil temperature from the lowest source soil layer.
-
-The selected atmosphere, surface, and NST source for every domain is recorded in `state.yaml` under `ic_source` (`global`, `regional`, `nest02`, ...). When a domain uses multiple sources, logs are separated by conversion, for example `chgres_cube_nest02_atm.log` and `chgres_cube_nest02_sfc.log`. Inspect these before changing source overrides.
-
-### 5.4 Preprocessing only or external ICs
-
-Use `preprocess_only: true` to prepare the grid and ICs without running SHiELD. For grid-only and terrain-only staging, see Section 4.
-
-To reuse an already staged case:
+Outside the lab, also set:
 
 ```yaml
+fix_src: /path/to/fix
+case_root: /scratch/$USER/gfdl_shield
+archive_root: $HOME/archive
+```
+
+## 2. First case
+
+```bash
+mkdir -p ~/cases/test && cd ~/cases/test
+cp /path/to/pyUFS/config/examples/run_config.uniform.yaml run_config.yaml
+/path/to/pyUFS/case_submit.sh        # always from the case directory
+tail -f shield_driver.log
+```
+
+```yaml
+init_datetime: "2026031200Z"   # GFS cycle, hour 00/06/12/18
+run_length: 6
+run_length_units: hours        # hours | days | months | years
+resubmit: 3                    # 3 more segments: 24 h total
+c_res: C96
+gtype: uniform
+shield_exe: /path/to/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
+n_nodes: 2
+n_cpus: 96
+walltime: 12                   # hours per job
+sbatch_options: "--account=myproj"
+```
+
+Share settings between cases:
+
+```yaml
+# ~/cases/test/run_config.yaml
+include: ../common/oscar.yaml   # its keys apply unless set here
+c_res: C192
+```
+
+Check a running case:
+
+```bash
+squeue -u $USER
+ls run/                        # link to <case_root>/<parent>/<case>
+grep '^ic_' run/state.yaml
+```
+
+```
+run/
+├── GRID/  FIXED/  INPUT/   model inputs
+├── IC/                     grid, orography, chgres_cube output
+├── HIST/                   native history
+├── OUTPUT/                 regridded lat-lon NetCDF
+├── RESTART/
+├── LOGS/                   preprocess/, shield/, chgres_cube_*.log
+├── TMP/                    kept after a failure
+└── state.yaml
+```
+
+## 3. Grids
+
+Examples in [`config/examples/`](config/examples/). Spacing: C96 100 km, C192 50 km, C384 25 km, C768 13 km, C3072 3 km.
+
+```yaml
+# Stretched
+gtype: stretch
+c_res: C96
+stretch_factor: 2.5      # > 1 refines toward the target
+target_lon: -96
+target_lat: 39
+```
+
+```yaml
+# Telescoping nests: one box per refine_ratio entry
+gtype: nest
+c_res: C96
+refine_ratio: [4, 2]     # nest02 = 4x global, nest03 = 2x nest02
+lon_min: [-125, -95]
+lon_max: [-47, -57]
+lat_min: [25, 32]
+lat_max: [60, 55]
+parent_tile: 6
+halo: 3
+```
+
+```yaml
+# Regional ESG
+gtype: regional_esg
+c_res: C768
+target_lon: -96
+target_lat: 39
+idim: 200
+jdim: 200
+delx: 0.0585             # model spacing = 2 x delx
+dely: 0.0585
+halo: 3
+```
+
+```yaml
+# Regional GFDL: first box of a nest layout, run without the global grid
+gtype: regional_gfdl
+c_res: C96
+refine_ratio: [3]
+target_lon: -96
+target_lat: 39
+lon_min: [-110]
+lon_max: [-80]
+lat_min: [28]
+lat_max: [48]
+halo: 3
+```
+
+Regional segments must start at hours divisible by 3.
+
+## 4. Initial conditions
+
+Default: download GFS, run `chgres_cube`. A nest entirely inside the HRRR domain uses the HRRR atmosphere; otherwise GFS.
+
+```yaml
+# Local GRIB2 files (listed models are not downloaded)
+ic_grib_files:
+  GFS: /data/gfs/gfs.t00z.pgrb2.0p25.f0*
+  HRRR: [/data/hrrr/hrrr.t00z.wrfnatf00.grib2]
+```
+
+```bash
+# ERA5 instead of GFS (needs ~/.cdsapirc; run before submitting, MARS can queue for hours)
+python tools/ecmwf_ic.py --cycle 2000060100 --fh 0 --out /data/era5_ic
+```
+
+```yaml
+ic_grib_files:
+  GFS: /data/era5_ic/GFS.2000060100Z.f000.0p25deg.ECMWF.grib2
+```
+
+```yaml
+# chgres_cube_nest02.yaml in the case directory (chgres_cube.yaml for global/regional)
+external_model: GFS      # GFS | HRRR
+nsoill_out: 9            # any key of config/chgres_cube.yaml
+```
+
+```yaml
+# Start 6 h into the cycle
+forecast_hour: 6
+```
+
+Surface analyses and coupled grids, one file per tool in the case directory (all keys: `config/<tool>.yaml`):
+
+```yaml
+# run_config.yaml
+run_global_cycle: true
+run_emcsfc_snow: true
+run_emcsfc_ice_blend: true
+run_cpld_gridgen: true
+```
+
+```yaml
+# global_cycle.yaml (optional); snow and ice come from the two tools below
+global_cycle_sst_file: /data/analysis/sst.grb
+global_cycle_vars: {FSNOL: -2.0, FSNOS: 99999.0}
+```
+
+```yaml
+# emcsfc_snow.yaml
+ims_snow_file: /data/ims/ims_snow.grib2
+```
+
+```yaml
+# emcsfc_ice_blend.yaml
+ims_ice_file: /data/ims/ims_ice.grib2
+five_min_ice_file: /data/mmab/seaice.5min.grib2
+```
+
+```yaml
+# cpld_gridgen.yaml
+cpld_gridgen_res: "025"    # quote it
+```
+
+Prepare inputs once, reuse them in other cases:
+
+```yaml
+# case A
+preprocess_only: true
+```
+
+```yaml
+# case B (same grid, levels and start time)
 generate_ic_data: false
-external_ic_dir: /path/to/prestaged_case
+model_input_dir: /path/to/case_root/<parent>/caseA
 ```
 
-The bundle must contain nonempty `FIXED/`, `GRID/`, and `INPUT/` directories plus `state.yaml`. Only grid/IC state is taken from the bundle; run settings and plugins come from the new case. Its grid type, vertical levels, and model start (`init_datetime + forecast_hour`) must match the new case.
+## 5. Edit grid or terrain
 
-### 5.5 Optional UFS_UTILS preprocessing
+```bash
+# 1. preprocess_orog_only: true  -> submit
+# 2. edit the tiles (below)
+# 3. preprocess_orog_only: false -> submit
+```
 
-These programs are **off by default** and run after `chgres_cube` on a cold start when `generate_ic_data: true`:
+```python
+import xarray as xr
 
-| Key | Purpose and requirements |
+path = "run/IC/orography/oro.C96.tile6.nc"
+ds = xr.load_dataset(path)
+box = (ds.geolat > 30) & (ds.geolat < 40) & (ds.geolon > 250) & (ds.geolon < 260)
+for var in ("orog_raw", "orog_filt"):  # change both
+    ds[var] = ds[var].where(~box, 0.0)
+ds.to_netcdf(path)
+```
+
+Grids work the same way with `preprocess_grid_only` and `IC/grid/`. Uniform, stretch and nest only; keep `generate_ic_data: true` and back up first.
+
+## 6. Resume, extend, continue
+
+```bash
+/path/to/pyUFS/case_continue.sh                    # resume after a failure
+/path/to/pyUFS/case_continue.sh --ensembles        # all members
+/path/to/pyUFS/case_continue.sh --member 2 5       # members 2 and 5
+```
+
+Extend a finished run:
+
+```bash
+mkdir DIR && tar -xzf <archive>/restart.tar.gz -C DIR
+# new case: same grid and start settings, larger resubmit
+# <tool>.yaml: taken from DIR unless the case directory has its own
+/path/to/pyUFS/case_continue.sh --restart-dir DIR
+```
+
+Never rerun `case_submit.sh` on a case with outputs. Restarts reject grid, level and start-time changes.
+
+## 7. Output
+
+```python
+import xarray as xr
+
+ds = xr.open_dataset("run/OUTPUT/fv3_hist.global.nc")  # dims: time, lat, lon
+ds.t2m.sel(lat=slice(25, 50), lon=slice(235, 295)).mean("time").plot()
+```
+
+| `merge_freq` | Files in `OUTPUT/` |
 | --- | --- |
-| `run_global_cycle` | Update surface fields using `namsfc` climatologies and optional `global_cycle_sst_file`, `global_cycle_ice_file`, `global_cycle_snow_file` (GRIB1). Missing analyses retain the first guess. Global, stretched, and nested grids only. |
-| `run_emcsfc_snow` | Build snow analysis from `ims_snow_file` and optional AFWA snow inputs, then pass it to `global_cycle`. |
-| `run_emcsfc_ice_blend` | Blend `ims_ice_file` with `five_min_ice_file` for `global_cycle`. Requires NCEP `cnvgrib`, `copygb2`, and `copygb` on `PATH`. |
-| `run_cpld_gridgen` | Generate MOM6/CICE6 grids and ocean mask in `IC/cpld_gridgen` for `cpld_gridgen_res` (`500`, `100`, `050`, `025`). Requires `fix_src/mom6/<res>` and `ESMF_Scrip2Unstruct`; `cpld_gridgen_postwgts: true` also needs `ncremap`. |
+| `-1` (default) | `fv3_hist.global.nc` |
+| `0` | `fv3_hist.global.01.nc`, `.02.nc`, ... (one per segment) |
+| `n` | `fv3_hist.global.01.nc`, ... (`n` segments each) |
 
-Source analyses are not included in the NOAA GFS buckets and must be provided separately. `run_cpld_gridgen` output is **not read by SHiELD**. Generate resolution `025` before other resolutions requiring `Ct.mx025_SCRIP.nc`. The `global_cycle` logs are in `LOGS/preprocess/global_cycle_<domain>.log`; emcsfc files remain under `IC/surface_analysis/`. See the release defaults for the complete file-key list.
+Domains: `global`, `regional`, `nest02`, ... Merging concatenates, never averages. `pack_output: true` writes int16.
 
-## 6. Case workflow
+Custom fields: copy [`templates/diag_table`](templates/diag_table) into the case directory and edit it.
 
-A new case runs one cold-start segment, then `resubmit` warm-start segments. `case_run.sh` handles grid/IC preprocessing, namelists and plugins, the model, output regridding, and resubmission or final archiving. A case-local `input.yaml`, `input.yml`, or `input.nml` overrides generated namelists; case-local `diag_table`, `field_table.yaml`, and `data_table` override the defaults.
+```
+# stream: name, frequency, units, ...
+"fv3_hist",  1, "hours", 1, "seconds", "time"
+# field: module, native name, output name, stream, ...
+ "gfs_sfc",  "t2m",  "t2m",  "fv3_hist", "all", .false., "none", 2
+```
 
-On failure, `TMP/` is retained for inspection. The next submitted job clears it. The model state and numbered outputs are preserved during continuation.
+Pairs must exist in [`tables/diag_field.csv`](tables/diag_field.csv).
 
-## 7. Time stepping and MPI decomposition
+Archive (`archive_data: true`, the default):
 
-When unset, `dt_atmos`, `k_split`, and `n_split` follow these resolution defaults:
+```yaml
+archive_data: true
+archive_subdir: hindcast       # required
+```
+
+```
+<archive_root>/hindcast/<parent>/<case>/
+├── *.nc                       regridded output
+├── state.yaml
+├── <tool>.yaml                surface tool settings used
+├── shield_log/
+└── restart.tar.gz             RESTART/, state.yaml, run_config.yaml, <tool>.yaml
+```
+
+`run` then points at the archive and `OUTPUT/*.nc` is removed from the working directory. The driver log stays in the case directory.
+
+## 8. Namelist overrides
+
+Put only the keys you change in the case directory:
+
+```yaml
+# input.yaml (global grid); input_nest02.yaml for nest02, ...
+fv_core_nml:
+  d4_bg: 0.12
+  hord_mt: 6
+gfs_physics_nml:
+  fhcyc: 0.0
+```
+
+`input.nml` works too. These win over generated values and plugins. `field_table.yaml` and `data_table` can be overridden the same way.
+
+## 9. Monthly climate runs
+
+```yaml
+init_datetime: "2020010100Z"   # 00Z, day 1
+run_length: 1
+run_length_units: months
+resubmit: 119                  # 10 years
+merge_freq: 12                 # one file per year
+diagnostic_interval_hours: 6
+dt_atmos: 600                  # C96 monthly guidance
+k_split: [2]
+n_split: [6]
+```
+
+Uses [`templates/diag_table.monthly`](templates/diag_table.monthly) unless the case has its own `diag_table`.
+
+## 10. Ensembles
+
+```yaml
+ensemble_run: true
+n_ensembles: 10
+skip_ensembles: [3]
+```
+
+```
+~/cases/test/
+├── mem01 -> <case_root>/<parent>/test/mem01   unperturbed
+├── mem02 -> ...                               temperature noise
+├── shield_driver.01.log
+└── shield_driver.02.log
+```
+
+## 11. Plugins
+
+```yaml
+# run_config.yaml
+plugins_config: plugins.yaml
+```
+
+```yaml
+# plugins.yaml
+pamip: {experiment: "1.6"}
+sst_perturbation: {delta: 2.0}
+```
+
+Read once at the cold start. All settings: [`core/plugins/README.md`](core/plugins/README.md).
+
+## 12. Time steps and MPI tasks
 
 | `c_res` | `dt_atmos` (s) | `k_split` | `n_split` |
 | --- | ---: | ---: | ---: |
@@ -234,121 +372,65 @@ When unset, `dt_atmos`, `k_split`, and `n_split` follow these resolution default
 | 1152 | 120 | 2 | 8 |
 | 3072 | 90 | 2 | 10 |
 
-`dt_cpld` defaults to `dt_atmos`; it must be a multiple of `dt_atmos`, and the segment length must be a multiple of `dt_cpld`. The FV3 remapping and acoustic substeps are `dt_atmos / k_split` and `dt_atmos / (k_split * n_split)`, respectively. Reduce the time step when resolution or refinement makes the CFL constraint more restrictive.
+```yaml
+# Nested case: finest grid sets dt_atmos; lists are [global, nests...]
+dt_atmos: 180
+dt_cpld: 180          # both releases; multiple of dt_atmos
+k_split: [1, 2]
+n_split: [3, 6]       # acoustic step = dt_atmos / (k_split * n_split) = 60 s, 15 s
+```
 
-In nested cases, the finest grid sets `dt_atmos`. Provide `k_split`/`n_split` lists of length `n_nests + 1` when overriding them. For a uniform cubed sphere, the allocated MPI task count is a multiple of 6, divided equally across faces; choose counts that divide the face dimensions (this is not checked). Regional grids use all tasks. Nested cases allocate tasks to balance estimated domain time `w_g / P_g`, where `w_g = N_g * k_split,g * n_split,g` and `N_g` is the horizontal cell count. To override allocation, set `fv_nest_nml.grid_pes` in a case-local namelist, one count per domain, with a global count divisible by 6 and total no greater than `n_cpus`.
+Tasks are laid out automatically up to `n_cpus`. To set them per domain:
 
-## 8. Diagnostics, regridding, and monthly runs
+```yaml
+# input.yaml
+fv_nest_nml:
+  grid_pes: [72, 24]  # global (divisible by 6), nest02; sum <= n_cpus
+```
 
-The default `diag_table` writes `grid_spec` and `atmos_static` once and `fv3_hist` hourly. To customize streams, place `diag_table` in the case directory. Its title and base date are replaced by the case description and initialization time. Each variable names a native module/field pair (for example `"gfs_sfc", "t2m"`) and an output name. Pairs are checked against [`tables/diag_field.csv`](tables/diag_field.csv); unknown pairs and duplicate output names **within a stream** stop the run. `use_modern_diag: true` requires a case-local `diag_table.yaml` (optionally `data_table.yaml`). A case-local `field_table.yaml` or `field_table` is also supported.
+## 13. Releases and containers
 
-History is remapped to latitude-longitude in `OUTPUT/`: `global`, `regional`, `nest02`, `nest03`, etc. Native fields without horizontal dimensions are copied unchanged. During execution, outputs are numbered by segment. `merge_freq` controls concatenation **without temporal averaging**:
+```yaml
+shield_release: "202604"       # default "202411"; must match shield_exe
+shield_exe: /path/to/bin/202604.fv3.public_SHiELD_nh.repro.32bit.gnu.x
+```
 
-| `merge_freq` | Result |
+```yaml
+# Container mode (single node)
+shield_use_container: true
+preprocess_use_container: true     # UFS_UTILS from the image, Python from envs/pyufs
+n_nodes: 1
+# must cover pyUFS and `realpath envs/pyufs`
+container_bindpath: ["/oscar", "/sss", "/users", "/jobtmp"]
+```
+
+Images are pulled on first use (`run/image_build.log`) or in advance:
+
+```bash
+CONTAINERS_DIR=/path/to/containers TMP_DIR=/scratch bash tools/install_images.sh preprocess shield
+FORCE=1 CONTAINERS_DIR=/path/to/containers bash tools/install_images.sh preprocess    # pull again
+```
+
+## 14. Troubleshooting
+
+| Failed at | Look at |
 | --- | --- |
-| `-1` | Merge the full run at the last segment. |
-| `0` | Keep one regridded file per segment. |
-| Positive integer `n` | Merge groups of `n` segments. |
-
-Merged filenames use `<stream>.<grid>_<nn>.nc` (no suffix for a single chunk). `pack_output: true` packs final output to int16 with scaling and offset. The initial driver also attempts `grid_faces.png` and `nest_grids.png` in the submission directory; plotting needs Cartopy and does not block a run; `nest_grids.png` cannot plot nests crossing the antimeridian.
-
-For **monthly climatological experiments**, use one-month segments starting at 00 UTC on day 1:
-
-```yaml
-run_length: 1
-run_length_units: months
-resubmit: 119                 # 120 months = 10 years
-merge_freq: 12                # one output per year
-diagnostic_interval_hours: 6
-```
-
-Without a case-local `diag_table`, monthly/year segments use `templates/diag_table.monthly`: precipitation `pr`, `prc`, and `prsn` is a monthly mean rate (`kg m-2 s-1`), while runoff buckets `mrro_sum` and `mrros_sum` are monthly totals (`kg m-2`). `diagnostic_interval_hours` sets both `fdiag` and `fhzero` (keep them equal and divisible by `dt_atmos`). A 6-hour interval reduces diagnostic cost; use 3 hours for finer diurnal sampling. For C96 monthly runs, the documented example uses `dt_atmos: 600`, `k_split: 2`, `n_split: 6`.
-
-Optional derived diagnostics are computed after regridding when their input fields are present; see [`plugins/README.md`](plugins/README.md).
-
-## 9. Restarts, continuation, and archiving
-
-Warm starts read `state.yaml`, not a freshly generated configuration. Each restart verifies that model-defining settings (grid, levels, initialization, and relevant plugin settings) still agree with `run_config.yaml`; changes are rejected. Other values such as `run_length` and `resubmit` are not part of this restart check. The driver stores the plugin settings at cold start, so editing a plugin file later does not alter an existing case.
-
-To resume a failed case, fix the failure and run from the original submission directory:
+| Submission | printed message; `envs/pyufs`, `shield_exe`, `ufs_bin_dir`, `fix_src` |
+| Preprocessing | `run/LOGS/preprocess/`, `run/LOGS/chgres_cube_*.log` |
+| Model | `shield_driver.log`, `run/LOGS/shield/` |
+| Regridding | numbered files in `run/OUTPUT/` |
 
 ```bash
-/path/to/pyUFS/case_continue.sh
+python tools/update_fix.py --dest /path/to/fix   # prefetch fix data
+export UFS_PY_FIX_REMOTE=0                       # no fix downloads (before submitting)
+(cd tests && ./submit.sh)                        # regression cases
 ```
 
-The command finds the newest model restart, skips completed segments, and preserves `RESTART/`, `HIST/`, `OUTPUT/`, and `IC/`. **Do not rerun `case_submit.sh` over existing numbered outputs**. If SHiELD finished but regridding failed, inspect the numbered `OUTPUT/` files before continuing. For ensembles, specify `--ensembles` or `--member`; an unqualified continuation is rejected. Missing or completed members are skipped, and the command fails if no member is submitted.
-
-Ensemble continuation:
-
-```bash
-/path/to/pyUFS/case_continue.sh --ensembles
-/path/to/pyUFS/case_continue.sh --member 2 5
-```
-
-With `archive_data: true`, the final segment archives regridded output, `state.yaml`, logs, and `restart.tar.gz` under `<archive_root>/<archive_subdir>/<parent>/<case>`. The archive retains `STATIC/` in the working tree and removes other working data after copying. The restart archive contains `RESTART/`, `state.yaml`, and `run_config.yaml`. To continue from an archived restart, unpack it to `DIR`, configure a new case with matching grid and start-time settings, and run:
-
-```bash
-/path/to/pyUFS/case_continue.sh --restart-dir DIR
-```
-
-The grid and ICs are rebuilt and model time comes from `RESTART/coupler.res`. For archive continuation, existing state controls the physical setup; only `resubmit` and resource settings can be changed. Increase `resubmit` to extend a completed run. `DIR` must be accessible through `container_bindpath` when using containers.
-
-## 10. Ensembles
-
-```yaml
-ensemble_run: true
-n_ensembles: 10
-skip_ensembles: []
-```
-
-Each member is an independent SLURM job with its own `memNN/` case directory and log. Member 1 is unperturbed; subsequent members receive deterministic temperature noise seeded by the case checksum, which incorporates relevant plugin settings. To use identical starting perturbations across cases, stage the same IC bundle through `external_ic_dir`. See Section 9 for member-specific continuation.
-
-## 11. Plugins
-
-Plugins extend the core workflow without changing `src/`. Set `plugins_config` in the case `run_config.yaml` to a separate YAML file. The path can be absolute or relative to the submission directory; `~` and environment variables are expanded:
-
-```yaml
-# run_config.yaml
-plugins_config: plugins.yaml
-```
-
-Each top-level section in `plugins.yaml` enables one plugin and supplies its options. `plugins_config: null` disables plugins. The available sections are `pamip`, `sst_perturbation`, `sm_perturbations`, and `derived`; use [`config/examples/plugins.yaml`](config/examples/plugins.yaml) for the supported keys and the `plugins.<name>.yaml` files for individual examples. Unknown plugin names or keys stop preprocessing before grid generation.
-
-`src/fv3_plugins.py` is the **only core module that imports plugins**. It dispatches registered hooks at the relevant workflow stages. The cold start stores plugin settings in `state.yaml`; later segments reuse the stored settings, so editing `plugins.yaml` does not change a running case. For plugins that modify namelists, case-local `input.yaml` or `input.nml` overrides take precedence where supported.
-
-To add a plugin, create a package under `plugins/` and register its configuration and hooks following [`plugins/README.md`](plugins/README.md). Keep plugin-specific algorithms, dataset preparation, and experiment instructions in that package's documentation, not in this run guide.
-
-## 12. Building native executables
-
-`./setup_all.sh` is the standard installation path. To build individual releases:
-
-```bash
-python tools/build_shield.py                               # 202411, repro build
-python tools/build_shield.py --release 202604 --comp prod
-python tools/build_shield.py --release 202604 --no-compile  # fetch/check only
-```
-
-The builder reads the **repository release defaults**, not case-local YAML. It requires gfortran ≥10 and builds in `/tmp/$USER/FV3-<release>-public`, which is deleted and rebuilt on every run. The executable is installed in `bin/` using the filename specified by `shield_exe` in those defaults; a `<exe>.manifest` file next to it records source commits, SHA-256, and toolchain. To rebuild, rerun the same command. If a build fails, read the log printed at the failure, fix the cause, and rerun; nothing from the failed tree is reused. Set `shield_exe` explicitly in your case YAML and confirm it matches `shield_release`. Build options include `--comp repro|prod|debug`, `--clean cleanall|clean|noclean`, `--bit`, `--pic/--no-pic`, `--avx-level`, and `--fflags`.
-
-`tools/build_ufs.py` installs native UFS_UTILS release 1.12.0 to `bin/preprocessing`. It is the newest release whose `chgres_cube` writes the surface file format SHiELD reads; 1.13.0 and later write a different format and cannot be used. Setting `ufs_bin_dir` selects the matching workflow. The build writes `bin/preprocessing/manifest` with modules, sources and checksums. `setup_all.sh` supports `--skip-env`, `--skip-shield`, `--skip-ufs`, `--skip-fix`, `--release`, and `-j`.
-
-## 13. Examples and troubleshooting
-
-| Example under `config/examples/` | Use |
-| --- | --- |
-| `run_config.uniform.yaml` | Global uniform grid. |
-| `run_config.stretch.yaml`, `run_config.nest.yaml` | Stretched or telescoping nested grids. |
-| `run_config.regional.yaml` | Regional ESG grid. |
-| `run_config.external_ic.yaml` | Pre-staged initial conditions. |
-| `run_config.sm_perturbations.yaml`, `run_config.pamip.yaml` | Surface perturbations and PAMIP experiments. |
-| `run_config.derived.yaml` | Custom derived diagnostics. |
-| `run_config.monthly.yaml` | Monthly, multi-year integration. |
-
-If submission fails, check the validation message, executable and fix paths, and whether the submission directory lies inside `case_root`. If preprocessing fails, inspect `LOGS/preprocess/`, dataset availability, and `chgres_cube` overrides. If a model segment fails, inspect the driver and model logs, correct the cause, and use `case_continue.sh` rather than starting over. `tests/submit.sh` submits the packaged HPC test cases.
+Fix the cause, then `case_continue.sh`.
 
 ## References
 
 - [SHiELD](https://www.gfdl.noaa.gov/shield/)
 - [FV3 documentation](https://www.gfdl.noaa.gov/fv3/fv3-documentation-and-references/) and [FV3 namelist guide](https://www.gfdl.noaa.gov/wp-content/uploads/2017/09/fv3_namelist_Feb2017.pdf)
-- [UFS_UTILS](https://noaa-emcufs-utils.readthedocs.io/en/latest/pyufs.html)
+- [UFS_UTILS](https://noaa-emcufs-utils.readthedocs.io/en/latest/)
 - [FMS](https://noaa-gfdl.github.io/FMS/md_docs_doxygenGuide.html)

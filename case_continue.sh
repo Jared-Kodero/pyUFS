@@ -1,18 +1,18 @@
-#!/bin/bash -l
 
-# case_continue.sh - root entrypoint for resuming a failed case. Run it from the
-# case directory (the one holding run_config.yaml) after fixing the cause of the
-# failure; it hands over to launchers/case_continue.py, which resumes from the
-# last good restart on disk. With an ensemble, pass --ensembles (all members) or
-# --member N [N ...] (selected members); arguments go through to the launcher.
-#
-# Deactivate any active Conda environment for this script process, so the
-# submission does not depend on it.
+# Resume the failed case in the current directory from its last good restart.
+# Ensembles: pass --ensembles (all members) or --member N [N ...] (selected).
+# --restart-dir DIR starts a new case from the final restart of an archived run.
+# Requires the pyufs conda environment (see setup_all.sh).
 
 conda deactivate >/dev/null 2>&1
 
-# The repository is located from this file's directory; the case itself is
-# read from the current working directory.
 PYUFS_DIR="$(cd "$(dirname "$0")" && pwd)"
+PYTHON="$PYUFS_DIR/envs/pyufs/bin/python"
 
-"$PYUFS_DIR/launchers/case_continue.py" "$@"
+if [[ ! -x "$PYTHON" ]]; then
+    echo "CASE_CONTINUE - ERROR - pyufs Python not found: $PYTHON" >&2
+    echo "CASE_CONTINUE - ERROR - Create it with: $PYUFS_DIR/setup_all.sh --skip-shield --skip-ufs --skip-fix" >&2
+    exit 1
+fi
+
+exec "$PYTHON" "$PYUFS_DIR/launchers/case_continue.py" "$@"

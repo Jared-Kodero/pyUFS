@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Download ERA5-Land skin temperature and ERA5 SST 1991-2020 monthly climatologies."""
 
 import getpass

@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Download all discoverable PCMDI-AMIP SST and sea-ice forcing files (tos, tosbcs, siconc).
 
 Files are stored, with their original names, in <root>/external/AMIP/<mip_era>/<source_id>/<variable_id>/
@@ -63,7 +64,7 @@ def main(argv: list[str] | None = None) -> None:
         for era in ERAS:
             try:
                 pairs = search(era)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 failures += 1
                 writer.writerow(
                     {"mip_era": era, "status": "search_error", "detail": str(exc)}
@@ -89,7 +90,7 @@ def main(argv: list[str] | None = None) -> None:
                             }
                         )
                         print(f"{status.upper():10} {output}", flush=True)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     failures += 1
                     writer.writerow(
                         {**entry, "status": "download_error", "detail": str(exc)}

@@ -1,0 +1,5 @@
+#!/bin/sh
+
+# Log the SHiELD step (0: before, -1: after); never writes the exit code.
+cd "$CASE_DIR" || exit 1
+"$PYUFS_PYTHON" "$PYUFS_DIR/core/fv3_shield_hook.py" "$1"
