@@ -1,0 +1,3 @@
+# Copy to cpld_gridgen.yaml in the submit directory; set run_cpld_gridgen: true.
+cpld_gridgen_res: "025" # quote the value: YAML reads a bare 025 as a number
+cpld_gridgen_postwgts: false

@@ -1,0 +1,6 @@
+# Default emcsfc_snow2mdl settings, used when run_emcsfc_snow is true. Keys here
+# define the full set a user config may override; null means "unset".
+ims_snow_file: null # IMS snow cover [GRIB1/2]; required.
+afwa_snow_nh_file: null # Optional AFWA Northern Hemisphere snow depth.
+afwa_snow_sh_file: null # Optional AFWA Southern Hemisphere snow depth.
+afwa_snow_global_file: null # Optional AFWA global snow depth.

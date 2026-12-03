@@ -1,0 +1,4 @@
+# Copy to global_cycle.yaml in the submit directory; set run_global_cycle: true.
+global_cycle_sst_file: /data/analysis/sst.grb
+global_cycle_ice_file: /data/analysis/seaice.grb
+global_cycle_snow_file: null

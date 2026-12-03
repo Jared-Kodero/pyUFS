@@ -1,7 +1,4 @@
-# SHiELD run configuration: defaults shared by all releases.
-# config/<release>/run_config.yaml includes this file and sets the keys that depend on
-# the release (shield_release, shield_exe, dt_cpld). Case-local run_config.yaml overrides
-# these defaults; unknown keys are rejected.
+# Defaults and valid keys; a case run_config.yaml overrides them and unknown keys are rejected.
 include: null # Additional run configuration files to include; can be a string or a list of strings.
 
 # 0. Job environment
@@ -10,12 +7,16 @@ fix_src: /oscar/data/deeps/shared/gfdl_shield/pyUFS/fix # Writable static-data d
 case_root: /jobtmp/$USER/gfdl_shield # Case and run directory (<parent>/<case_name>); set it to scratch or any shared path to keep cases.
 archive_root: $HOME/data/$USER/data/models/gfdl_shield/archive # Archive base directory.
 archive_subdir: null # Directory below archive_root that groups cases, e.g. hindcast; required when archive_data is true. Outputs go to <archive_root>/<archive_subdir>/<parent>/<case_name>.
-ufs_bin_dir: /oscar/data/deeps/shared/gfdl_shield/bin/preprocessing # Directory of the UFS_UTILS executables (chgres_cube, orog, ...); null uses the preprocess image. A set path must exist and selects native preprocessing and regridding (conda_env/pyufs and modules, no container; see setup_all.sh).
-shield_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/shield.sif # Model container.
-preprocess_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/preprocess.sif # Preprocessing container.
+shield_use_container: false # false runs the native shield_exe (required for multi-node); true runs SHiELD from shield_image on a single node and ignores shield_exe.
+preprocess_use_container: false # false runs the native UFS_UTILS in ufs_bin_dir (envs/pyufs and modules, see setup_all.sh); true runs UFS_UTILS from preprocess_image, with the Python of envs/pyufs, and ignores ufs_bin_dir.
+ufs_bin_dir: /oscar/data/deeps/shared/gfdl_shield/bin/preprocessing # Directory of the UFS_UTILS executables (chgres_cube, orog, ...); used and required (must exist) when preprocess_use_container is false.
+shield_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/shield.sif # Model container; used only when shield_use_container is true.
+preprocess_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/preprocess.sif # Preprocessing container; used only when preprocess_use_container is true.
 containers_root: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers # Container install directory; image paths must point here.
-container_bindpath: ["/oscar", "/sss", "/users", "/jobtmp"] # Existing paths mounted in containers; include all workflow directories.
+container_bindpath: ["/oscar", "/sss", "/users", "/jobtmp"] # Existing paths mounted in containers; include all workflow directories, pyUFS and the resolved envs/pyufs.
 modules: ["hpcx-mpi", "netcdf-mpi", "libyaml"] # Host modules for the native shield_exe and, when ufs_bin_dir is set, for preprocessing and regridding.
+shield_release: "202411" # or "202604"; null selects 202411. Must match the release of shield_exe.
+shield_exe: /oscar/data/deeps/shared/gfdl_shield/pyUFS/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x # Native executable of shield_release; used and required (must exist) when shield_use_container is false.
 
 # 1. SLURM submission
 # n_cpus is rounded down to a multiple of n_nodes
@@ -61,41 +62,32 @@ run_length: null # Required segment duration, in run_length_units.
 run_length_units: hours # hours | days | months | years; calendar units need start day <= 28.
 forecast_hour: 0 # IC lead [h]; regional runs require a multiple of 3.
 resubmit: 0 # Number of restarts; total segments = resubmit + 1.
-continue_run: false # Driver-managed; later segments restart from prior output.
 
 # 4. Ensemble configuration
 # Each member runs as a separate job with its own work directory and log.
 ensemble_run: false # Enable multi-member ensemble.
 n_ensembles: 0 # Number of members; >= 1 when ensemble_run is true.
 skip_ensembles: null # Member indices to skip, e.g. [1, 3, 5].
+run_ensembles: null # Only these members run, e.g. [2, 5]; null runs all; skip_ensembles still applies.
 
 # 5. Initial conditions and preprocessing
 # Generate grid/ICs from GFS/HRRR via chgres_cube; override source selection
 # with case-local chgres_cube.yaml.
-external_ic_dir: null # Pre-staged IC bundle when generate_ic_data is false.
+model_input_dir: null # Pre-staged IC bundle when generate_ic_data is false.
 generate_ic_data: true # Generate grid and initial conditions.
+ic_grib_files: null # {GFS: path(s), HRRR: path(s)}, globs allowed; a listed model is read from these files (matched by cycle and lead) instead of downloaded.
 preprocess_only: false # Stage grid and ICs, then exit.
 preprocess_grid_only: false # Generate grid only; implies preprocess_only.
 preprocess_orog_only: false # Generate orography only; implies preprocess_only.
 
 # 5a. Surface analyses and coupled grids
-# These tools run during preprocessing of generated cold starts.
-run_global_cycle: false # Blend surface analyses into ICs (global/stretch/nest grids).
-global_cycle_sst_file: null # SST analysis [GRIB1]; null disables.
-global_cycle_ice_file: null # Sea-ice concentration analysis [GRIB1]; null disables.
-global_cycle_snow_file: null # Snow analysis [GRIB1]; null disables.
-global_cycle_vars: { FSNOL: -2.0, FSNOS: 99999.0 } # Additional NAMSFC CYCLVARS values.
-run_emcsfc_snow: false # Build IMS/AFWA snow analysis; requires run_global_cycle.
-ims_snow_file: null # IMS snow cover [GRIB1/2]; required for run_emcsfc_snow.
-afwa_snow_nh_file: null # Optional AFWA Northern Hemisphere snow depth.
-afwa_snow_sh_file: null # Optional AFWA Southern Hemisphere snow depth.
-afwa_snow_global_file: null # Optional AFWA global snow depth.
-run_emcsfc_ice_blend: false # Blend IMS/MMAB ice; requires global_cycle and NCEP grib_util.
-ims_ice_file: null # IMS ice cover [GRIB1/2]; required for ice blending.
-five_min_ice_file: null # MMAB 5-minute ice concentration [GRIB2]; required for blending.
-run_cpld_gridgen: false # Generate auxiliary MOM6/CICE6 grids (global only); SHiELD does not use them.
-cpld_gridgen_res: "100" # MOM6 grid: 500=5°, 100=1°, 050=0.5°, 025=0.25°.
-cpld_gridgen_postwgts: false # Also write rectilinear weights (requires NCO/ncremap).
+# These tools run during preprocessing of generated cold starts. Each is
+# configured by <tool>.yaml in the submit directory; keys and defaults are in
+# config/<tool>.yaml.
+run_global_cycle: false # Blend surface analyses into ICs (global/stretch/nest grids); global_cycle.yaml.
+run_emcsfc_snow: false # Build IMS/AFWA snow analysis; requires run_global_cycle; emcsfc_snow.yaml.
+run_emcsfc_ice_blend: false # Blend IMS/MMAB ice; requires run_global_cycle and NCEP grib_util; emcsfc_ice_blend.yaml.
+run_cpld_gridgen: false # Generate auxiliary MOM6/CICE6 grids (global only); SHiELD does not use them; cpld_gridgen.yaml.
 
 # 6. Horizontal grid
 # Approximate spacing: C96 100 km, C192 50 km, C384 25 km,
@@ -134,6 +126,7 @@ do_deep: false # Enable deep convection even where dx <= 4 km.
 # k_split and n_split lists must have one entry per grid (global + nests).
 # Finer grids generally require smaller timesteps for CFL stability.
 dt_atmos: null # Atmospheric timestep [s]; null selects automatically.
+dt_cpld: null # Coupling step [s]; null = dt_atmos; otherwise a multiple of dt_atmos.
 k_split: null # Remap splits per atmosphere step, ordered [global, nests...].
 n_split: null # Acoustic substeps per remap split, ordered [global, nests...].
 
@@ -144,12 +137,4 @@ make_gsl_orog: false # Generate GSL drag files; unused by SHiELD physics.
 
 # 10. Plugins
 # Optional modules in plugins/ are set in a separate YAML file: a mapping of plugin name
-# to its settings. A plugin runs only when its section is in the file.
-#   pamip:             PAMIP SST and sea-ice boundary conditions, slab ocean, CO2 year,
-#                      and the external SST, sea-ice and land-mask files
-#   sst_perturbation:  adds an SST anomaly to the climatology in use
-#   sm_perturbations:  perturbs the soil restart files
-#   derived:           user file of derived variables
-# Keys and examples: config/examples/plugins.yaml. The file is read at the cold start
-# and its content is stored in state.yaml, so later edits do not affect a running case.
 plugins_config: null # Path to the plugins file ($VAR and ~ expanded; a relative path is taken from the submit directory); null: no plugins.

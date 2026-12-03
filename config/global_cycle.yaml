@@ -1,0 +1,6 @@
+# Default global_cycle settings, used when run_global_cycle is true. Keys here
+# define the full set a user config may override; null means "unset".
+global_cycle_sst_file: null # SST analysis [GRIB1]; null disables.
+global_cycle_ice_file: null # Sea-ice concentration analysis [GRIB1]; null disables.
+global_cycle_snow_file: null # Snow analysis [GRIB1]; null disables.
+global_cycle_vars: { FSNOL: -2.0, FSNOS: 99999.0 } # Additional NAMSFC CYCLVARS values.
