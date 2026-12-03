@@ -8,10 +8,10 @@ from fv3_make_mosaic import run_make_mosaic
 from fv3_make_orog import run_make_orog
 from fv3_make_orog_gsl import run_make_orog_gsl
 from fv3_nesting import get_nest_indices
-from fv3_runtime import GRID_KEYS, OROGRAPHY_KEYS, get_newres, log, stage_for_reuse
+from fv3_runtime import GRID_KEYS, OROGRAPHY_KEYS, log, stage_for_reuse
 from fv3_shave import run_shave
 from fv3_state import save_fv3_state, state
-from fv3_utils import copy_path
+from fv3_utils import copy_path, get_newres
 from sfc_climo_gen import run_sfc_climo_gen
 
 # Minimum number of regional grid points gained in each direction by widening
@@ -46,7 +46,7 @@ def _stage_and_exit(src: Path, kind: str) -> None:
     state.preprocess_grid_only = False
     state.preprocess_orog_only = False
     save_fv3_state()
-    log.info(f"{kind.capitalize()} files staged in {path}")
+    log.info("Staged %s files in %s", kind, path)
     sys.exit(0)
 
 
@@ -92,7 +92,7 @@ def run_driver(
     # ==========================================================
     # === GLOBAL GRIDS: uniform, stretch, nest =================
     # ==========================================================
-    log.info("Generating Grid and Orography files")
+    log.info("Generating grid and orography files")
     if gtype in ["uniform", "stretch", "nest"]:
         run_make_grid(
             c_res=c_res,

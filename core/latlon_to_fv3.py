@@ -1,11 +1,9 @@
 """Regridding of regular lat/lon fields onto the tiles of the FV3 surface files.
 
-Shared by ``sm_perturbations`` (soil moisture climatologies) and
-the ``pamip`` plugin (SST and sea ice): ``to_fv3_grid`` regrids lat/lon fields onto
-the tiles and ``ll_regrid`` (xESMF) lat/lon fields onto other lat/lon grids. The tile grid is the ``geolat`` and
-``geolon`` of a tile of the cold-start surface files in ``state.input``
-(global ``sfc_data.tileN.nc``, nests ``sfc_data.nestNN.tileN.nc``, regional
-``sfc_data.nc``).
+Shared by the plugins of core/plugins, ``sm_perturbations`` (soil moisture
+climatologies), ``pamip`` (SST and sea ice) and ``sst_perturbation`` (SST):
+``to_fv3_grid`` regrids lat/lon fields onto the tiles and ``ll_regrid`` (xESMF) lat/lon fields onto other lat/lon grids. The tile grid is the ``geolat`` and
+``geolon`` of a tile's surface file (``fv3_utils.ic_filename``), which the caller names.
 """
 
 from __future__ import annotations
@@ -16,18 +14,6 @@ from typing import Literal
 import numpy as np
 import xarray as xr
 import xesmf as xe
-
-
-def sfc_filename(tile: int) -> Path:
-    """Surface file of a tile: global sfc_data.tileN.nc, nest
-    sfc_data.nestNN.tileN.nc, regional sfc_data.nc (single tile, no suffix)."""
-
-    from fv3_state import state
-
-    if state.gtype in ("regional_gfdl", "regional_esg"):
-        return Path("sfc_data.nc")
-    nest_idx = f"nest{(tile - 5):02d}." if tile > 6 else ""
-    return Path(f"sfc_data.{nest_idx}tile{tile}.nc")
 
 
 def ll_regrid(
@@ -184,20 +170,13 @@ def to_fv3_grid(
     return out
 
 
-def load_grid(filename: Path, tile: int) -> xr.Dataset:
+def load_grid(source: Path, grid_file: Path) -> xr.Dataset:
     """Coordinates (geolat, geolon and the dimension coordinates) of a tile.
 
-    Read from the surface file once and cached in ``<ic_data>/perts``.
+    Read from the surface file ``source`` once and cached in ``grid_file``.
     """
-    from fv3_state import state
-
-    grid_file = Path(state.ic_data) / "perts" / f"tile.{tile}.grid.nc"
     if not grid_file.exists():
-        if state.restart_no == 0:
-            path = Path(state.input) / filename
-        else:
-            path = Path(state.ic_data) / "INPUT" / filename
-        with xr.open_dataset(path, decode_cf=False, engine="netcdf4") as ds:
+        with xr.open_dataset(source, decode_cf=False, engine="netcdf4") as ds:
             # Select coordinate variables only. `ds.dims` returns dimension names,
             # which are not necessarily variables and raise KeyError on selection.
             keep = ["geolat", "geolon"] + list(ds.coords)

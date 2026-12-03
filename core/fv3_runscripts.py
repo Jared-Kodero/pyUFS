@@ -9,6 +9,7 @@ log = logging.getLogger("PREPROCESS")
 
 
 def gen_shield_run_sh() -> None:
+    log.info("Writing SHiELD run script")
     mpi_launcher = ["mpirun", "-np"]
     native_modules = state.modules
     native_launcher = " ".join([*SRUN, "-n"])
@@ -20,9 +21,10 @@ def gen_shield_run_sh() -> None:
 def gen_shield_container_scripts(
     native_modules: list, native_launcher: str, container_launcher: str
 ) -> None:
-    if state.multi_node and not state.shield_exe:
+    if state.multi_node and state.shield_use_container:
         raise RuntimeError(
-            "Set `shield_exe` in run_config.yaml when running in multi-node mode."
+            "The SHiELD container is single node only. Set `shield_use_container: false` "
+            + "and `shield_exe` in run_config.yaml for multi-node runs."
         )
     preprocess_logs = state.logs / "preprocess"
     preprocess_logs.mkdir(parents=True, exist_ok=True)
@@ -34,7 +36,15 @@ def gen_shield_container_scripts(
     log_file.parent.mkdir(parents=True, exist_ok=True)
     modules = ""
 
-    if state.shield_exe:
+    if state.shield_use_container:
+        cfg = {
+            "log_file": log_file,
+            "exe": "SHiELD_nh.prod.64bit.x",
+            "modules": modules,
+            "launcher": container_launcher,
+        }
+
+    else:
         modules = "\n".join(f"module load {m}" for m in native_modules)
 
         cfg = {
@@ -42,16 +52,6 @@ def gen_shield_container_scripts(
             "exe": state.shield_exe,
             "modules": modules,
             "launcher": native_launcher,
-        }
-
-        (state.case_dir / "shield.native").touch()
-
-    else:
-        cfg = {
-            "log_file": log_file,
-            "exe": "SHiELD_nh.prod.64bit.x",
-            "modules": modules,
-            "launcher": container_launcher,
         }
 
     write_shield_sh(
@@ -71,11 +71,6 @@ def write_shield_sh(
         content = f.read()
 
     # replace placeholders
-    segment_label = "Run"
-    if state.resubmit > 0:
-        segment_label = f"Segment {state.restart_no}"
-
-    # replace placeholders
     content = content.replace("__MODULES__", str(modules))
     content = content.replace("__CASE_DIR__", str(state.case_dir))
     content = content.replace("__LAUNCHER__", str(launcher))
@@ -83,7 +78,6 @@ def write_shield_sh(
     content = content.replace("__EXECUTABLE__", str(exe))
     content = content.replace("__LOG_FILE__", str(log_file))
     content = content.replace("__EXIT_CODE_FILE__", str(exit_code))
-    content = content.replace("__SEG_LABEL__", str(segment_label))
 
     # write final script
     with open(output_path, "w") as f:

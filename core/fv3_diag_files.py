@@ -6,7 +6,7 @@ AsciiDiagTable and YamlDiagTable. Every field of a table is a native
 output_name is the user's own name for it in the history files. The native field
 is the stable key: tables/diag_field.csv lists every pair the model registers,
 check_diag_fields() validates a table against it, and variables maps each native
-field name to its output name so that code downstream (plugins/derived, the
+field name to its output name so that code downstream (fv3_derived_vars and the
 regridder) finds a variable whatever the user called it.
 """
 
@@ -17,11 +17,9 @@ from itertools import groupby
 from pathlib import Path
 
 import pandas as pd
-
 from fv3_paths import paths
 from fv3_state import state
-from fv3_utils import copy_path
-from fv3_yaml import dump_yaml, open_yaml
+from fv3_utils import copy_path, dump_yaml, open_yaml
 
 DIAG_FIELD_CSV = Path(__file__).resolve().parent.parent / "tables" / "diag_field.csv"
 

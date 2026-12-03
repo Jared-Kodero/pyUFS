@@ -2,14 +2,13 @@ import math
 from pathlib import Path
 
 import numpy as np
-
 from fv3_diag_files import field_table_source
-from fv3_runtime import log, open_nml, read_namelist, require_fix_files, write_nml
+from fv3_regional_bc import BC_INTERVAL_HOURS, HALO_BLEND
+from fv3_runtime import log, require_fix_files
 from fv3_state import state
 from fv3_timings import get_timings
 from fv3_update_fix import NAMSFC_FILES
-from fv3_utils import copy_path, cres_to_deg
-from regional_bc import BC_INTERVAL_HOURS, HALO_BLEND
+from fv3_utils import copy_path, cres_to_deg, open_nml, open_yaml, write_nml
 from release import coupling_step_key, restart_overrides, template
 
 # Restoring time scale (days) of the slab ocean SST toward the SST climatology. The restoring
@@ -18,9 +17,10 @@ from release import coupling_step_key, restart_overrides, template
 
 
 def restart_config():
+    log.info("Updating namelists for the restart")
 
     for f in list(state.case_dir.glob("*.nml")):
-        nml = read_namelist(f)
+        nml = open_nml(f)
 
         nml["fv_core_nml"]["warm_start"] = True
         nml["fv_core_nml"]["external_ic"] = False
@@ -38,19 +38,18 @@ def restart_config():
         write_nml(nml, f)
 
 
-def update_nml_configs() -> None:
-    """Write the namelists. Plugins edit them afterwards with patch_nml."""
+def create_namelists() -> None:
+    """Write the namelists. Plugins edit them afterwards with update_nml."""
     dt = state.init_datetime
 
     current_date = [dt.year, dt.month, dt.day, dt.hour, 0, 0]
-    state.model_start_date = current_date
 
     # Do nest namelists
     timings = get_timings()
 
     log.info("Generating namelist files")
 
-    update_global_nml(
+    create_global_namelist(
         c_res=state.c_res,
         n_nests=state.n_nests,
         current_date=current_date,
@@ -59,7 +58,7 @@ def update_nml_configs() -> None:
         do_deep=state.do_deep,
         timings=timings,
     )
-    update_nest_nml(
+    create_nest_namelists(
         c_res=state.c_res,
         n_nests=state.n_nests,
         current_date=current_date,
@@ -98,7 +97,7 @@ def disable_deep_convection(nml: dict, tile: int, name: str):
     nml["gfs_physics_nml"]["shal_cnv"] = True
     nml["gfs_physics_nml"]["imfshalcnv"] = -1  # 2
 
-    log.info(f"{name} deep convection disabled ({res_km:.2f} km)")
+    log.info("Disabled deep convection for %s (%.2f km)", name, res_km)
 
     return nml
 
@@ -147,7 +146,7 @@ def coupler_run_length() -> tuple[str, int]:
     return units, n
 
 
-def update_global_nml(
+def create_global_namelist(
     c_res: int,
     n_nests: int,
     current_date: str,
@@ -161,7 +160,7 @@ def update_global_nml(
     parent_save_path = state.case_dir / "input.nml"
     user_nml = state.submit_dir / "input"
 
-    nml = read_namelist(nml_template_path)
+    nml = open_yaml(nml_template_path)
     nml = common_configs(nml)
 
     nml["fv_core_nml"]["target_lat"] = state.target_lat
@@ -202,7 +201,7 @@ def update_global_nml(
         # Standalone regional domain (single tile with a prescribed lateral
         # boundary). regional activates the boundary-forcing path in the
         # dynamical core; bc_update_interval must match the cadence of the
-        # boundary files written by regional_bc, and nrows_blend must match the
+        # boundary files written by fv3_regional_bc, and nrows_blend must match the
         # halo_blend width passed to chgres_cube. Reference values follow a
         # working UFS regional input.nml (Harris et al., 2021).
         nml["fv_core_nml"]["regional"] = True
@@ -225,7 +224,7 @@ def update_global_nml(
     return 0
 
 
-def update_nest_nml(
+def create_nest_namelists(
     c_res: int,
     n_nests: int,
     current_date: str,
@@ -259,7 +258,7 @@ def update_nest_nml(
     for i, (out_file, user_nml, tile) in enumerate(
         zip(save_paths, user_nmls, tiles), start=1
     ):
-        nml = read_namelist(nest_nml_template_path)
+        nml = open_yaml(nest_nml_template_path)
         nml = common_configs(nml)
         nml = disable_deep_convection(nml, tile, f"nest{i + 1:02d}")
 
@@ -296,13 +295,13 @@ def namelist_overrides(path: Path, nml: dict, name: str):
         _path = Path(path).with_suffix(suffix)
         if not _path.exists():
             continue
-        override_nml = read_namelist(_path)
+        override_nml = open_nml(_path) if suffix == ".nml" else open_yaml(_path)
 
         if not override_nml:
-            log.info(f"Namelist file: {path} is empty !")
+            log.info("Namelist file is empty: %s", path)
             return nml
 
-        log.info(f"Applying {name} nml overrides from: {path}")
+        log.info("Applying %s namelist overrides from %s", name, path)
 
         for section, entries in override_nml.items():
             if not entries:
@@ -385,9 +384,11 @@ def update_namsfc(nml):
     return nml
 
 
-def patch_nml(settings: dict[str, dict]) -> None:
+def update_nml(settings: dict[str, dict] | None) -> None:
     """Merge ``{group: {key: value}}`` into the global and nest namelists, then re-apply
     the user's override files so that they still win."""
+    if not settings:
+        return
     files = [("global", "input", state.case_dir / "input.nml")]
     files += [
         (

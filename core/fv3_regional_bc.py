@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
-
 from fv3_ic_data import get_ic_data
 from fv3_state import state
 from fv3_utils import move_path
@@ -86,7 +84,8 @@ def bc_external_model() -> str:
     fields agree across the blending halo. Any atmosphere source other than
     HRRR falls back to GFS.
     """
-    source = str(state.ic_source.get("regional", {}).get("atm") or "GFS").upper()
+    atm = dict(zip(state.ic_domains, state.ic_source_atm)).get("regional")
+    source = str(atm or "GFS").upper()
 
     return "HRRR" if source == "HRRR" else "GFS"
 
@@ -208,26 +207,27 @@ def validate_forecast_horizon(
     raise ValueError(message)
 
 
-def generate_boundary_files(base_config, source_mosaic, run_spec) -> None:
+def generate_boundary_files(base_config, source_mosaic, run_conversion) -> None:
     """Generate every lateral boundary file from one driving-model forecast.
 
     Parameters
     ----------
     base_config
-        The regional-domain ``ChgresCubeConfig`` used for the initial-condition
+        The regional-domain chgres_cube config dict used for the initial-condition
         pass. Its target-grid, vertical-coordinate, halo and mapping settings
         are inherited; only the input data, valid time and conversion flags
         change.
     source_mosaic
         Per-domain mosaic staged onto the canonical target-grid path.
-    run_spec
+    run_conversion
         Callable ``(domain_label, source_mosaic, config) -> Path`` that writes
         fort.41, launches chgres_cube and returns the working directory holding
         the boundary output. Passed in by chgres_cube so this module never
         imports it, avoiding a circular import.
 
-    Source files remain on the driving cycle (``state.ic_cycle``) and advance
-    by forecast lead from ``state.forecast_hour``: for forecast_hour 6, f006,
+    Source files remain on the driving cycle (``state.init_datetime`` minus
+    ``forecast_hour``) and advance by forecast lead from ``state.forecast_hour``:
+    for forecast_hour 6, f006,
     f009, ... are written as hours 000, 003, ... . Output files are written to ``state.bc_data``
     as ``gfs_bndy.tile7.HHH.nc`` and linked into ``state.input`` separately by
     ``link_bc_to_input``.
@@ -242,8 +242,8 @@ def generate_boundary_files(base_config, source_mosaic, run_spec) -> None:
 
     # Boundary files are numbered by hours since the model start; the model
     # starts at the forecast_hour lead of the source cycle.
-    cycle = pd.Timestamp(state.ic_cycle)
     lead0 = int(state.forecast_hour or 0)
+    cycle = state.init_datetime - pd.Timedelta(hours=lead0)
     hours = bc_forecast_hours()
 
     # Validate the complete sequence before downloading or processing any data.
@@ -259,23 +259,23 @@ def generate_boundary_files(base_config, source_mosaic, run_spec) -> None:
             forecast_hour=lead,
         )
 
-        config = replace(
-            base_config,
-            external_model=model,
-            regional=REGIONAL_BC,
-            convert_atm=True,
-            convert_sfc=False,
-            convert_nst=False,
-            data_dir_input_grid=data_dir,
-            grib2_file_input_grid=data_file,
-            cycle_year=valid.year,
-            cycle_mon=valid.month,
-            cycle_day=valid.day,
-            cycle_hour=valid.hour,
-        )
+        config = {
+            **base_config,
+            "external_model": model,
+            "regional": REGIONAL_BC,
+            "convert_atm": True,
+            "convert_sfc": False,
+            "convert_nst": False,
+            "data_dir_input_grid": data_dir,
+            "grib2_file_input_grid": data_file,
+            "cycle_year": valid.year,
+            "cycle_mon": valid.month,
+            "cycle_day": valid.day,
+            "cycle_hour": valid.hour,
+        }
 
         work_dir = Path(
-            run_spec(
+            run_conversion(
                 f"regional_bc_{fh:03d}",
                 source_mosaic,
                 config,
@@ -321,6 +321,7 @@ def link_bc_to_input() -> None:
     if state.gtype not in ("regional_gfdl", "regional_esg"):
         return
 
+    log.info("Linking regional boundary files to INPUT")
     input_dir = Path(state.input)
     input_dir.mkdir(parents=True, exist_ok=True)
 

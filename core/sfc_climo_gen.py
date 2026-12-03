@@ -1,11 +1,9 @@
 import os
 from pathlib import Path
 
-import f90nml
-
 from fv3_runtime import get_launcher, log, require_fix_files
 from fv3_state import state
-from fv3_utils import copy_path, run_cmd
+from fv3_utils import copy_path, run_cmd, write_nml
 
 
 def _run_single_sfc_climo(
@@ -80,14 +78,12 @@ def _run_single_sfc_climo(
             raise FileNotFoundError(f"Required file not found: {f}")
 
     # Write Fortran namelist
-    fort41 = tmp_dir / "fort.41"
-    with open(fort41, "w") as f:
-        f90nml.write(config_dict, f)
+    write_nml(config_dict, tmp_dir / "fort.41")
 
     cmd = [*get_launcher(n_cpus), f"{sfc_climo_gen}"]
     result, msgs = run_cmd(cmd, cwd=tmp_dir, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("sfc_climo_gen failed: %s", msgs)
         raise RuntimeError("Failed to generate sfc climatology")
 
     written_files = []

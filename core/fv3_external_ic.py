@@ -3,9 +3,10 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from fv3_regional_bc import bc_forecast_hours
 from fv3_runtime import log
 from fv3_state import load_fv3_state, state
-from regional_bc import bc_forecast_hours
+from fv3_utils import ic_filename
 
 # Settings that describe the staged grid and initial conditions. The bundle's
 # state.yaml is authoritative for these; every other setting (description,
@@ -17,7 +18,6 @@ BUNDLE_KEYS = frozenset(
         "levels",
         "init_datetime",
         "forecast_hour",
-        "ic_cycle",
         "target_lon",
         "target_lat",
         "stretch_factor",
@@ -44,7 +44,10 @@ BUNDLE_KEYS = frozenset(
         "jend_nest",
         "nest_ioffsets",
         "nest_joffsets",
-        "ic_source",
+        "ic_domains",
+        "ic_source_atm",
+        "ic_source_sfc",
+        "ic_source_nst",
     }
 )
 
@@ -125,18 +128,9 @@ def _ic_manifest(
     ]
 
     input_required = [input_dir / "gfs_ctrl.nc"]
-    for t in global_tiles:
+    for t in global_tiles + nest_tiles:
         input_required += [
-            input_dir / f"gfs_data.tile{t}.nc",
-            input_dir / f"sfc_data.tile{t}.nc",
-            input_dir / f"oro_data.tile{t}.nc",
-        ]
-    for t in nest_tiles:
-        idx = t - 5  # nest index convention: tile 7 -> nest02
-        input_required += [
-            input_dir / f"gfs_data.nest{idx:02d}.tile{t}.nc",
-            input_dir / f"sfc_data.nest{idx:02d}.tile{t}.nc",
-            input_dir / f"oro_data.nest{idx:02d}.tile{t}.nc",
+            input_dir / ic_filename(k, t, gtype) for k in ("gfs", "sfc", "oro")
         ]
 
     min_mosaics = 1 + (int(n_nests) if gtype == "nest" else 0)
@@ -223,8 +217,8 @@ def init_external_ic() -> bool:
     staging directories are non-empty.
     """
     case_home = Path(state.case_dir)
-    external = bool(state.external_ic_dir)
-    ic_dir = Path(state.external_ic_dir) if external else case_home
+    external = bool(state.model_input_dir)
+    ic_dir = Path(state.model_input_dir) if external else case_home
 
     # 1. Top-level staging directories must be present and non-empty.
     required_dirs = ("FIXED", "GRID", "INPUT")
@@ -241,7 +235,7 @@ def init_external_ic() -> bool:
     # 2. Copy the bundle into the case directory when it comes from elsewhere.
     if external:
         _stage_external_bundle(ic_dir, case_home)
-        log.info(f"Copied external IC data from {ic_dir} to {case_home}")
+        log.info("Copied external IC data from %s to %s", ic_dir, case_home)
         # Archived INPUT directories of the bundle's own segments would collide
         # with the archive this case writes at its first restart.
         ic_archive = case_home / "IC"
@@ -249,7 +243,7 @@ def init_external_ic() -> bool:
             if archived.is_dir() and not archived.is_symlink():
                 shutil.rmtree(archived)
     else:
-        log.info(f"IC data source: {case_home}")
+        log.info("IC data source: %s", case_home)
 
     # 3. Load the state descriptor. This drives the required-file manifest.
     # The bundle supplies the grid and IC keys; the case keeps its own run

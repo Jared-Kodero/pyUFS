@@ -2,7 +2,6 @@ from pathlib import Path
 
 import dask
 import xarray as xr
-
 from fv3_runtime import get_launcher, log
 from fv3_state import state
 from fv3_utils import run_cmd
@@ -35,14 +34,14 @@ def _run_lakefrac(
         f"{c_res}",
         f"{topo}",
     ]
-    if state.native_prepro_exe:
+    if not state.preprocess_use_container:
         # lake status source, lake depth source, cutoff, binary_lake
         cmd += ["GLDBV2", "GLDBV2", f"{lake_cutoff}", "0"]
     else:
         cmd.append(f"{lake_cutoff}")
     result, msgs = run_cmd(cmd, cwd=workdir, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("lakefrac failed for tile %s: %s", tile, msgs)
         raise RuntimeError(
             f"Failed to add lake fraction to orography for tile: [{tile}]"
         )
@@ -61,7 +60,7 @@ def run_add_lakefrac(
     tmp: Path | None = None,
 ):
     """
-    Python wrapper for fv3_lakefrac.sh.
+    Python wrapper for UFS_UTILS fv3gfs_make_lake.sh.
     Adds inland mask, lake_status, and lake_depth to FV3 orography NetCDFs.
 
     Parameters
@@ -90,10 +89,11 @@ def run_add_lakefrac(
 
     if gtype not in ["uniform", "regional_gfdl"]:
         log.warning(
-            f"add_lakefrac is only supported for uniform and regional_gfdl grids, skipping lakefrac generation for gtype: {gtype}"
+            "Skipping add_lake: gtype %s is not uniform or regional_gfdl", gtype
         )
         return
 
+    log.info("Adding lake fraction")
     workdir = tmp / f"C{c_res}" / "orog" / "tiles"
     workdir.mkdir(parents=True, exist_ok=True)
 
@@ -118,7 +118,7 @@ def run_add_lakefrac(
     cmd = [str(Path(exec_dir) / "inland"), str(c_res), "0.99", "7", mode]
     result, msgs = run_cmd(cmd, cwd=workdir, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("inland failed: %s", msgs)
         raise RuntimeError("Failed to generate the inland mask")
     for tile in tiles:
         _require_var(workdir / f"oro.C{c_res}.tile{tile}.nc", "inland", "inland")

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fv3_runtime import fix_file, log
 from fv3_state import state
-from fv3_utils import find_tool, run_cmd
+from fv3_utils import find_tool, open_yaml, run_cmd
 
 MODEL_GRID = "t1534.3072.1536"
 OUTPUT = "snogrb_model"
@@ -59,7 +59,8 @@ def _link(work_dir: Path, name: str, target: str | Path | None) -> str:
 def run_emcsfc_snow(work_dir: Path) -> Path:
     """Run emcsfc_snow2mdl; returns the snow analysis file."""
     work_dir.mkdir(parents=True, exist_ok=True)
-    ims = _link(work_dir, "ims_snow", state.ims_snow_file)
+    config = open_yaml(state.case_dir / "emcsfc_snow.yaml")
+    ims = _link(work_dir, "ims_snow", config["ims_snow_file"])
     year, month, day = grib_date(work_dir / ims)
 
     am = {
@@ -78,10 +79,14 @@ def run_emcsfc_snow(work_dir: Path) -> Path:
             "nesdis_snow_file": ims,
             "nesdis_lsmask_file": "",
             "afwa_snow_global_file": _link(
-                work_dir, "afwa_global", state.afwa_snow_global_file
+                work_dir, "afwa_global", config["afwa_snow_global_file"]
             ),
-            "afwa_snow_nh_file": _link(work_dir, "afwa_nh", state.afwa_snow_nh_file),
-            "afwa_snow_sh_file": _link(work_dir, "afwa_sh", state.afwa_snow_sh_file),
+            "afwa_snow_nh_file": _link(
+                work_dir, "afwa_nh", config["afwa_snow_nh_file"]
+            ),
+            "afwa_snow_sh_file": _link(
+                work_dir, "afwa_sh", config["afwa_snow_sh_file"]
+            ),
             "afwa_lsmask_nh_file": "",
             "afwa_lsmask_sh_file": "",
         },
@@ -122,7 +127,7 @@ def run_emcsfc_snow(work_dir: Path) -> Path:
     result, msgs = run_cmd([exe], cwd=work_dir, stdout=log_file, stderr=log_file)
     out = work_dir / OUTPUT
     if result != 0 or not out.exists():
-        log.error(msgs)
+        log.error("emcsfc_snow2mdl failed: %s", msgs)
         raise RuntimeError(f"emcsfc_snow2mdl failed (see {log_file})")
-    log.info(f"emcsfc_snow2mdl wrote the snow analysis {out}")
+    log.info("Generated snow analysis with emcsfc_snow2mdl: %s", out)
     return out

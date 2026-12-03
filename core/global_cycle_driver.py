@@ -10,7 +10,6 @@ IC/surface_analysis.
 
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 
@@ -18,6 +17,7 @@ from emcsfc_ice_blend import run_ice_blend
 from emcsfc_snow import run_emcsfc_snow
 from fv3_runtime import log
 from fv3_state import state
+from fv3_utils import ic_filename, open_yaml
 from global_cycle import namsfc_entries, run_global_cycle
 
 GLOBAL_GTYPES = ("uniform", "stretch", "nest")
@@ -31,9 +31,9 @@ def surface_domains() -> list[tuple[str, list[tuple[Path, Path, Path]]]]:
             "global",
             [
                 (
-                    inp / f"sfc_data.tile{t}.nc",
+                    inp / ic_filename("sfc", t, state.gtype),
                     grid / f"C{res}_grid.tile{t}.nc",
-                    inp / f"oro_data.tile{t}.nc",
+                    inp / ic_filename("oro", t, state.gtype),
                 )
                 for t in range(1, 7)
             ],
@@ -46,9 +46,9 @@ def surface_domains() -> list[tuple[str, list[tuple[Path, Path, Path]]]]:
                 f"nest{idx:02d}",
                 [
                     (
-                        inp / f"sfc_data.nest{idx:02d}.tile{tile}.nc",
+                        inp / ic_filename("sfc", tile, state.gtype),
                         grid / f"C{res}_grid.tile{tile}.nc",
-                        inp / f"oro_data.nest{idx:02d}.tile{tile}.nc",
+                        inp / ic_filename("oro", tile, state.gtype),
                     )
                 ],
             )
@@ -56,19 +56,14 @@ def surface_domains() -> list[tuple[str, list[tuple[Path, Path, Path]]]]:
     return domains
 
 
-def _path(value: str | None) -> str | None:
-    if not value:
-        return None
-    return str(Path(os.path.expandvars(str(value))).expanduser().resolve())
-
-
 def run_surface_cycle() -> None:
     if not state.run_global_cycle:
         return
 
-    sst = _path(state.global_cycle_sst_file)
-    ice = _path(state.global_cycle_ice_file)
-    snow = _path(state.global_cycle_snow_file)
+    config = open_yaml(state.case_dir / "global_cycle.yaml")
+    sst = config["global_cycle_sst_file"]
+    ice = config["global_cycle_ice_file"]
+    snow = config["global_cycle_snow_file"]
     keep = Path(state.ic_data) / "surface_analysis"
     if state.run_emcsfc_snow:
         snow = str(run_emcsfc_snow(keep / "emcsfc_snow"))
@@ -77,9 +72,9 @@ def run_surface_cycle() -> None:
     for name, value in (("SST", sst), ("ice", ice), ("snow", snow)):
         if value and not Path(value).exists():
             raise FileNotFoundError(f"global_cycle {name} analysis not found: {value}")
-        log.info(f"global_cycle {name} analysis: {value or 'none (climatology)'}")
+        log.info("global_cycle %s analysis: %s", name, value or "none (climatology)")
 
-    namsfc = namsfc_entries(sst, ice, snow, state.global_cycle_vars)
+    namsfc = namsfc_entries(sst, ice, snow, config["global_cycle_vars"])
     work = Path(state.tmp) / "global_cycle"
     for label, files in surface_domains():
         run_global_cycle(label, files, work / label, namsfc, state.init_datetime)

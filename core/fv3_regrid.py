@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import uuid
 import warnings
 from contextlib import suppress
@@ -15,11 +16,11 @@ import dask
 import numpy as np
 import xarray as xr
 import xesmf as xe
-
-import fv3_plugins
+from fv3_derived_vars import add_derived_vars
 from fv3_diag_files import load_variables, variables
+from fv3_runtime import exit_code
 from fv3_state import load_fv3_state, save_fv3_state, setup_logging, update_walltime
-from fv3_utils import cres_to_deg, exit_code
+from fv3_utils import cres_to_deg, hours_since
 
 warnings.filterwarnings("ignore")
 state = load_fv3_state()
@@ -56,6 +57,29 @@ def supergrid_to_grid(x: np.ndarray, y: np.ndarray, **attrs: object) -> xr.Datas
         },
         attrs=attrs,
     )
+
+
+def latlon_grid(
+    lon_begin: float,
+    lon_end: float,
+    lat_begin: float,
+    lat_end: float,
+    nlon: int,
+    nlat: int,
+) -> xr.Dataset:
+    """Regular lat-lon grid (C get_output_grid_by_size) whose cells tile [lat_begin, lat_end]."""
+    lat_begin, lat_end = np.clip([lat_begin, lat_end], -90.0, 90.0)
+    if lon_end <= lon_begin or lat_end <= lat_begin:
+        raise ValueError("lonEnd must be > lonBegin and latEnd must be > latBegin")
+    dlon = (lon_end - lon_begin) / nlon
+    dlat = (lat_end - lat_begin) / nlat
+    # Interleave corners (even) and centres (odd) into a supergrid.
+    xs, ys = np.empty(2 * nlon + 1), np.empty(2 * nlat + 1)
+    xs[0::2] = lon_begin + np.arange(nlon + 1) * dlon
+    xs[1::2] = lon_begin + (np.arange(nlon) + 0.5) * dlon
+    ys[0::2] = lat_begin + np.arange(nlat + 1) * dlat
+    ys[1::2] = lat_begin + (np.arange(nlat) + 0.5) * dlat
+    return supergrid_to_grid(*np.meshgrid(xs, ys), name="tile1", gca=0)
 
 
 def char_array_to_list(da: xr.DataArray) -> list[str]:
@@ -125,29 +149,6 @@ def read_mosaic(path: Path) -> list[xr.Dataset]:
             gca = 1 if text in ("true", "t", "yes", "y") else int(float(text))
         grids.append(supergrid_to_grid(x, y, name=name, gca=gca))
     return grids
-
-
-def latlon_grid(
-    lon_begin: float,
-    lon_end: float,
-    lat_begin: float,
-    lat_end: float,
-    nlon: int,
-    nlat: int,
-) -> xr.Dataset:
-    """Regular lat-lon grid (C get_output_grid_by_size) whose cells tile [lat_begin, lat_end]."""
-    lat_begin, lat_end = np.clip([lat_begin, lat_end], -90.0, 90.0)
-    if lon_end <= lon_begin or lat_end <= lat_begin:
-        raise ValueError("lonEnd must be > lonBegin and latEnd must be > latBegin")
-    dlon = (lon_end - lon_begin) / nlon
-    dlat = (lat_end - lat_begin) / nlat
-    # Interleave corners (even) and centres (odd) into a supergrid.
-    xs, ys = np.empty(2 * nlon + 1), np.empty(2 * nlat + 1)
-    xs[0::2] = lon_begin + np.arange(nlon + 1) * dlon
-    xs[1::2] = lon_begin + (np.arange(nlon) + 0.5) * dlon
-    ys[0::2] = lat_begin + np.arange(nlat + 1) * dlat
-    ys[1::2] = lat_begin + (np.arange(nlat) + 0.5) * dlat
-    return supergrid_to_grid(*np.meshgrid(xs, ys), name="tile1", gca=0)
 
 
 def bounding_box(grid_file: Path) -> tuple[float, float, float, float]:
@@ -393,7 +394,7 @@ def post_process(ds: xr.Dataset, data_attrs: dict, dim_attrs: dict) -> xr.Datase
             ds[var] = ds[var].clip(min=0, keep_attrs=True)
 
     ds = ds[sorted(ds.data_vars)]
-    ds = fv3_plugins.add_derived_variables(ds)
+    ds = add_derived_vars(ds, variables)
 
     for dim in ds.dims:
         ds[dim].attrs.update(dim_attrs.get(dim, {}))
@@ -470,7 +471,7 @@ def build_static_cache(
 
     source = static_source(suffix)
     if source is None:
-        log.warning(f"atmos_static not found for {alias}; static fields not added")
+        log.warning("Skipping static fields for %s: atmos_static not found", alias)
         return
     folder, stem = source
 
@@ -516,7 +517,9 @@ def add_static_fields(path: Path, alias: str) -> None:
     """
     cache = static_cache(alias)
     if not cache.exists():
-        log.warning(f"{path.name}: no static fields for {alias}; not added")
+        log.warning(
+            "Skipping static fields for %s: none cached for %s", path.name, alias
+        )
         return
 
     with xr.open_dataset(cache) as static, xr.open_dataset(path) as ds:
@@ -581,6 +584,7 @@ def merge_outputs() -> None:
     has no suffix. Chunks are recorded in state.merged_files before they are
     written, so a rerun finishes only the missing ones.
     """
+    log.info("Merging %d segments", state.total_restarts)
     size = state.total_restarts if state.merge_freq < 0 else state.merge_freq
     width = max(2, len(str(-(-state.total_restarts // size))))
     tmp = state.output / ".tmp"
@@ -650,7 +654,9 @@ def regrid_stream(
         extras = ds[other_vars].load() if other_vars else None
 
     if not data_vars:
-        log.warning(f"{hist_ds_file.name}: no fields on the model grid; not regridded")
+        log.warning(
+            "Skipping regrid of %s: no fields on the model grid", hist_ds_file.name
+        )
         return
 
     fregrid_out = state.tmp / "fregrid" / "out"
@@ -797,7 +803,7 @@ def regrid_nest_tiles(handles: list, c_res: int):
         )
 
         if not input_mosaic.exists():
-            log.error(f"Input mosaic file {input_mosaic} does not exist. Aborting!")
+            log.error("Input mosaic file not found: %s", input_mosaic)
             sys.exit(1)
 
         for handle in handles:
@@ -850,6 +856,7 @@ def regrid_regional_tile(handles: list, c_res: int):
 
 
 def regrid():
+    start = time.time()
     load_variables()  # output names of the staged diag_table
     # remove spec and static files from the streams
     handles = [h for h in state.diag_handles if "spec" not in h and "static" not in h]
@@ -879,9 +886,11 @@ def regrid():
         state.merged_files = []
         state.diag_handles = []
 
-    state.regrid_progress = {"last": state.restart_no, "total": state.total_restarts}
+    hours = hours_since(start)
+    state.regrid_hours[state.restart_no] = round(hours, 2)
     update_walltime()
     save_fv3_state()
+    log.info("Regridding finished in %.2f h", hours)
 
 
 if __name__ == "__main__":

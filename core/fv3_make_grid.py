@@ -1,12 +1,10 @@
 import shutil
 from pathlib import Path
 
-import f90nml
-
 from fv3_nesting import gen_global_nest_parent, get_nest_indices
-from fv3_runtime import log, staged_files, tmp_cwd, to_list
+from fv3_runtime import log, staged_files
 from fv3_state import save_fv3_state, state
-from fv3_utils import copy_path, run_cmd
+from fv3_utils import copy_path, run_cmd, tmp_cwd, to_list, write_nml
 
 
 def nest_parents(parent_tile: int | list, n_nests: int, nest_type: str) -> list[int]:
@@ -100,7 +98,7 @@ def make_nested_grid(
     parents = nest_parents(parent_tile, n_nests, state.nest_type)
 
     if state.nest_type == "telescoping":
-        log.info("Generating telescoped nested grids")
+        log.info("Generating telescoping nested grids")
     else:
         log.info("Generating same-level nested grids")
 
@@ -123,7 +121,11 @@ def make_nested_grid(
                 cmd, cwd=parent_dir, stdout=log_file, stderr=log_file
             )
             if result != 0:
-                log.error(msgs)
+                log.error(
+                    "make_hgrid failed for the parent grid of nest %02d: %s",
+                    i + 2,
+                    msgs,
+                )
                 raise RuntimeError(
                     f"Failed to generate the parent grid of nest {i + 2:02d}"
                 )
@@ -138,7 +140,7 @@ def make_nested_grid(
     )
     result, msgs = run_cmd(cmd, cwd=final, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_hgrid failed for the nested grids: %s", msgs)
         raise RuntimeError("Failed to generate the nested grids")
 
     for f in out_dir.glob(f"C{c_res}_grid.tile*.nc"):
@@ -181,10 +183,10 @@ def make_uniform_grid(make_hgrid: str, nlon: int, c_res: int):
         "--great_circle_algorithm",
     ]
 
-    log.info(f"Generating uniform grid: C{c_res}")
+    log.info("Generating uniform grid: C%s", c_res)
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_hgrid failed for the uniform grid: %s", msgs)
         raise RuntimeError("Failed to generate uniform grid")
 
 
@@ -221,7 +223,7 @@ def make_stretched_grid(
 
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_hgrid failed for the stretched grid: %s", msgs)
         raise RuntimeError("Failed to generate stretched grid")
 
 
@@ -280,7 +282,7 @@ def make_regional_gfdl_grid(
 
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_hgrid failed for the regional GFDL grid: %s", msgs)
         raise RuntimeError("Failed to generate regional GFDL grid")
 
     grid_file = out_dir / f"C{c_res}_grid.tile7.nc"
@@ -289,7 +291,7 @@ def make_regional_gfdl_grid(
 
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("global_equiv_resol failed: %s", msgs)
         raise RuntimeError("Failed to run global equiv resol")
 
 
@@ -327,19 +329,18 @@ def make_regional_esg_grid(
             "ly": ly,
         }
     }
-    with nml_file.open("w") as f:
-        f90nml.write(regional_grid_nml, f)
+    write_nml(regional_grid_nml, nml_file)
 
     result, msgs = run_cmd([regional_esg_grid])
     if result != 0:
-        log.error(msgs)
+        log.error("regional_esg_grid failed: %s", msgs)
         raise RuntimeError("Failed to generate regional ESG grid")
 
     grid_file = out_dir / "regional_grid.nc"
     cmd = [f"{global_equiv_resol}", f"{grid_file}"]
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("global_equiv_resol failed: %s", msgs)
         raise RuntimeError("Failed to run global equiv resol")
 
 
@@ -367,7 +368,7 @@ def run_make_grid(
     """
     Generate FV3 grid NetCDF files and a mosaic using fv3 grid tools.
 
-    This function serves as a Python wrapper around the `fv3_make_grid.sh`
+    This function serves as a Python wrapper around the UFS_UTILS `fv3gfs_make_grid.sh`
     workflow, enabling the creation of cubed-sphere grids for the FV3 dynamical
     core. It supports global uniform, stretched, nested, and regional grid
     configurations. The generated grids and mosaics are compatible with FV3
@@ -424,7 +425,7 @@ def run_make_grid(
 
     reused = staged_files(mod_dir)
     if reused:
-        log.info(f"Using existing grid files from {mod_dir}")
+        log.info("Using existing grid files from %s", mod_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         for file in reused:
             copy_path(file, out_dir / file.name)

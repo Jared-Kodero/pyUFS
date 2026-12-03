@@ -16,7 +16,6 @@ from pathlib import Path
 
 import netCDF4
 import pandas as pd
-
 from fv3_runtime import fix_file, get_launcher, log
 from fv3_state import state
 from fv3_update_fix import NAMSFC_FILES
@@ -27,7 +26,7 @@ RELAXATION = {"FSLPL": 99999.0, "FSOTL": 99999.0, "FVETL": 99999.0}
 FSMCL2 = 60.0
 
 # NAMCYC settings of ush/global_cycle.sh and global_cycle_driver.sh. ialb,
-# isot and ivegsrc match gfs_physics_nml in templates/input_nml.yaml.
+# isot and ivegsrc match gfs_physics_nml in templates/<release>.input_nml.yaml.
 DELTSFC = 6.0
 NAMCYC = {
     "ialb": 1,
@@ -154,11 +153,11 @@ def run_global_cycle(
     cmd = [*get_launcher(len(files)), str(state.ufs_bin_dir / "global_cycle")]
     result, msgs = run_cmd(cmd, cwd=work_dir, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("global_cycle failed for %s: %s", label, msgs)
         raise RuntimeError(f"global_cycle failed for {label} (see {log_file})")
 
     for n, (sfc, _grid, _orog) in enumerate(files, start=1):
         tmp = sfc.with_name(f".{sfc.name}.cycled")
         shutil.copyfile(work_dir / f"fnbgso.{n:03d}", tmp)
         os.replace(tmp, sfc)
-    log.info(f"global_cycle updated {len(files)} {label} surface file(s)")
+    log.info("Updated %d %s surface file(s) with global_cycle", len(files), label)

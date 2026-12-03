@@ -1,35 +1,39 @@
-# runtime.py
 import logging
 import os
-import re
+import platform
 import shutil
 import sys
 import traceback
-from collections.abc import Mapping
-from contextlib import contextmanager
 from pathlib import Path
-
-import f90nml
-import xarray as xr
+from types import TracebackType
 
 from fv3_paths import paths
 from fv3_state import state
 from fv3_update_fix import ensure_fix_file, missing_message
-from fv3_utils import parse_resolution
-from fv3_yaml import dump_yaml, load_config, open_yaml, resolve_includes
+from fv3_utils import (
+    dump_yaml,
+    load_config,
+    open_yaml,
+    parse_resolution,
+    to_builtin,
+    ufs_utils_version,
+)
 from release import resolve_release
 
 log = logging.getLogger("PREPROCESS")
 
 
-def log_release() -> None:
-    """Log the pyUFS branch and the SHiELD build this case will execute.
+# Release
+
+
+def log_release() -> dict[str, str | None]:
+    """Log the pyUFS branch and the UFS_UTILS, SHiELD and Python versions of this case.
 
     Called before any other driver output of the initial run (not on restarts,
     which would repeat it in every segment). The branch is read from .git/HEAD of
     the pyUFS checkout (no git binary is needed inside the containers) and the
     shield_exe with the shield_release from the run configuration, or the container
-    image when shield_exe is not set.
+    image when shield_use_container is true. Returns the values for state.yaml.
     """
     branch = "unknown"
     try:
@@ -41,51 +45,38 @@ def log_release() -> None:
     except OSError:
         pass
 
-    config = load_run_config()
-    shield_exe = os.path.expandvars(str(config.get("shield_exe") or "")).strip()
-    if shield_exe:
-        version = f"{Path(shield_exe).name} (release: {config['shield_release']})"
+    config = load_config(
+        Path(paths["submit_dir"]) / "run_config.yaml",
+        defaults=Path(paths["configs"]) / "run_config.yaml",
+    )
+    if config.get("preprocess_use_container"):
+        image = config.get("preprocess_image")
+        name = Path(str(image)).name if image else "(preprocessing)"
+        ufs_utils = f"container image {name}"
     else:
+        ufs_utils = ufs_utils_version(config.get("ufs_bin_dir"))
+
+    if config.get("shield_use_container"):
         image = config.get("shield_image")
         name = Path(str(image)).name if image else "(SHiELD)"
         version = f"container image {name}"
+    else:
+        shield_exe = os.path.expandvars(str(config.get("shield_exe") or "")).strip()
+        release = resolve_release(config.get("shield_release"))
+        version = f"{Path(shield_exe).name} (release: {release})"
 
     log.info("pyUFS branch: %s", branch)
+    log.info("UFS_UTILS version: %s", ufs_utils)
     log.info("SHiELD version: %s", version)
+    log.info("Python version: %s", platform.python_version())
+    return {
+        "pyufs_branch": branch,
+        "ufs_utils_version": ufs_utils,
+        "python_version": platform.python_version(),
+    }
 
 
-def get_newres(gridfile: Path) -> int:
-    """Return the global-equivalent cubed-sphere resolution of a regional grid.
-
-    global_equiv_resol writes this value to the grid file as the global
-    attribute RES_equiv (UFS_UTILS, global_equiv_resol.f90). The supergrid
-    dimension nx is twice the zonal cell count of the regional domain and bears
-    no relation to the equivalent resolution, so it cannot be used in its place.
-    """
-    with xr.open_dataset(gridfile) as ds:
-        res_equiv = ds.attrs.get("RES_equiv", None)
-
-    if res_equiv is None:
-        raise ValueError(
-            f"{gridfile} has no RES_equiv attribute; run global_equiv_resol first"
-        )
-
-    return int(res_equiv)
-
-
-def load_run_config() -> dict:
-    conf_path = Path(paths["submit_dir"]) / "run_config.yaml"
-    conf = read_namelist(conf_path) or {}
-    release = resolve_release(conf.get("shield_release"))
-    release_defaults = load_config(Path(paths["configs"]) / release / "run_config.yaml")
-
-    conf = resolve_includes(conf, conf_path)
-
-    for key, value in release_defaults.items():
-        if conf.get(key) is None and value is not None:
-            conf[key] = value
-    conf["shield_release"] = release
-    return conf
+# Reuse of the staged grid and orography
 
 
 # run_config.yaml keys that determine the grid and its orography. Files staged
@@ -108,13 +99,20 @@ GRID_KEYS = (
     "delx",
     "dely",
 )
+
+
 # The staged orography also depends on whether the GSL files were made.
 OROGRAPHY_KEYS = (*GRID_KEYS, "make_gsl_orog")
+
+
 STAGED_RECORD = ".grid_settings.yaml"
 
 
 def _grid_settings(keys: tuple = OROGRAPHY_KEYS) -> dict:
-    cfg = load_run_config()
+    cfg = load_config(
+        Path(paths["submit_dir"]) / "run_config.yaml",
+        defaults=Path(paths["configs"]) / "run_config.yaml",
+    )
     settings = {k: to_builtin(cfg.get(k)) for k in keys}
     if "c_res" in settings:
         # "C96" and 96 name the same grid; staged records store the integer.
@@ -152,8 +150,9 @@ def staged_files(mod_dir: Path | None) -> list[Path]:
             )
     else:
         log.warning(
-            f"Reusing {mod_dir} without a record of its grid settings; "
-            + "the files must match run_config.yaml"
+            "Reusing %s without a record of its grid settings; "
+            + "the files must match run_config.yaml",
+            mod_dir,
         )
     return files
 
@@ -171,6 +170,9 @@ def stage_for_reuse(src_dir: Path, mod_dir: Path, keys: tuple = GRID_KEYS) -> No
     dump_yaml(_grid_settings(keys), mod_dir / STAGED_RECORD)
 
 
+# MPI launch
+
+
 # Flags of every srun launch of an MPI program; the rank count follows as `-n N`.
 SRUN = [
     "srun",
@@ -185,7 +187,7 @@ SRUN = [
 def get_launcher(n_procs: int, serial: bool = False) -> list:
     """Command prefix for the preprocessing executables.
 
-    Native preprocessing (state.native_prepro_exe) runs MPI steps as srun steps of
+    Native preprocessing (preprocess_use_container false) runs MPI steps as srun steps of
     the Slurm allocation, so Slurm places them on any node of the job. In the container
     the MPI steps use mpirun on this node: the rank count follows the CPUs visible to
     the process, which can exceed the Slurm task slots (n_cpus_per_task > 1), so
@@ -197,53 +199,19 @@ def get_launcher(n_procs: int, serial: bool = False) -> list:
     """
     if serial:
         return []
-    if state.native_prepro_exe:
-        return [*SRUN, "-n", str(n_procs)]
-    return [
-        "mpirun",
-        "--oversubscribe",
-        "-np",
-        str(n_procs),
-        "--host",
-        f"localhost:{n_procs}",
-    ]
+    if state.preprocess_use_container:
+        return [
+            "mpirun",
+            "--oversubscribe",
+            "-np",
+            str(n_procs),
+            "--host",
+            f"localhost:{n_procs}",
+        ]
+    return [*SRUN, "-n", str(n_procs)]
 
 
-def to_builtin(obj: object) -> object:
-    if isinstance(obj, Mapping):
-        return {str(k): to_builtin(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [to_builtin(v) for v in obj]
-    return obj
-
-
-def open_nml(path: Path) -> dict:
-    return to_builtin(f90nml.read(path))
-
-
-def write_nml(nml: dict, path: Path) -> None:
-    with open(path, "w") as f:
-        f90nml.write(nml, f)
-
-
-def read_namelist(path: Path) -> dict:
-    if re.search(r"\.(?:nml|\d+)$", str(path)):
-        data = open_nml(path)
-    elif str(path).endswith((".yaml", ".yml")):
-        data = dict(open_yaml(path))
-    else:
-        raise ValueError(
-            "Unsupported Namelist file format. Use .nml, fotran file fds i.e .41 or .yaml/.yml"
-        )
-    return data
-
-
-def sort_paths(f: str | Path):
-    return [int(s) if s.isdigit() else s for s in re.split(r"(\d+)", Path(f).name)]
-
-
-def to_list(x: object) -> list:
-    return [x] if not isinstance(x, list) else x
+# Fix files
 
 
 def fix_file(rel: str, required: bool = True) -> Path | None:
@@ -280,49 +248,16 @@ def require_fix_files(files: list[Path]) -> None:
         raise FileNotFoundError(missing_message(fix_src, unresolved))
 
 
-@contextmanager
-def tmp_cwd(path: Path | str):
-    cwd = Path.cwd()
-    try:
-        os.chdir(path)
-        yield
-    finally:
-        os.chdir(cwd)
+# Exit code and error handling
 
 
-def handle_errors(exc_type, value, tb):
-    log = logging.getLogger("ERROR.HANDLER")
+def exit_code(code: int = 0) -> None:
+    """Write the exit code to a file in the case directory"""
+    (paths["case_dir"] / "exit_code").write_text(str(code))
 
-    def _norm_path(p: str) -> str:
-        try:
-            return str(Path(p).resolve())
-        except (OSError, RuntimeError):
-            return p
 
-    user_frames = [
-        f
-        for f in traceback.extract_tb(tb)
-        if Path(_norm_path(f.filename)).is_relative_to(paths["pyufs"] / "src")
-        and f.filename.endswith(".py")
-    ]
-    sys_frames = [f for f in traceback.extract_tb(tb)]
-
-    if not user_frames:
-        log.error(f"{exc_type.__qualname__}: {value}")
-        return
-
-    frame = user_frames[-1]
-
-    file_name = Path(frame.filename).name
-    lineno = f"{frame.lineno}"
-
-    log.warning(f"An error has been detected in file: {file_name},  line no: {lineno}")
-    log.error(f"{exc_type.__qualname__}: {value}")
-
-    # now print frames
-    print("\nTraceback")
-    for f in sys_frames:
-        print(f)
+def handle_errors(exc_type: type, value: BaseException, tb: TracebackType) -> None:
+    log.error("".join(traceback.format_exception(exc_type, value, tb)).rstrip())
 
 
 sys.excepthook = handle_errors

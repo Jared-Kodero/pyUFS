@@ -164,7 +164,7 @@ def bucket_versions(top: str) -> tuple[str, ...]:
         with _open(url) as response:
             root = ET.fromstring(response.read())
     except (urllib.error.URLError, OSError, ET.ParseError) as exc:
-        log.warning(f"Cannot list {url}: {exc}")
+        log.warning("Cannot list %s: %s", url, exc)
         return ()
 
     versions = []
@@ -209,10 +209,10 @@ def download(url: str, dest: Path) -> bool:
             tmp.unlink(missing_ok=True)
             if exc.code in (403, 404):
                 return False
-            log.warning(f"Download failed ({exc}); retrying: {url}")
+            log.warning("Retrying failed download of %s: %s", url, exc)
         except (urllib.error.URLError, OSError) as exc:
             tmp.unlink(missing_ok=True)
-            log.warning(f"Download failed ({exc}); retrying: {url}")
+            log.warning("Retrying failed download of %s: %s", url, exc)
         time.sleep(5 * (attempt + 1))
     return False
 
@@ -245,7 +245,7 @@ def find_local(fix_src: Path, rel: str, link: bool = True) -> Path | None:
             if path.is_symlink():  # broken link
                 path.unlink()
             _link(path, candidate)
-            log.info(f"Linked {path} -> {candidate}")
+            log.info("Linked %s -> %s", path, candidate)
             return path
     return None
 
@@ -267,7 +267,7 @@ def fetch_remote(fix_src: Path, rel: str) -> Path | None:
             ) from exc
         if not found:
             continue
-        log.info(f"Downloaded {url} -> {dest}")
+        log.info("Downloaded %s -> %s", url, dest)
         if dest != path:
             if path.is_symlink():
                 path.unlink()

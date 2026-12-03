@@ -1,10 +1,8 @@
 from pathlib import Path
 
-import f90nml
-
-from fv3_runtime import log, tmp_cwd
+from fv3_runtime import log
 from fv3_state import state
-from fv3_utils import copy_path, run_cmd
+from fv3_utils import copy_path, run_cmd, tmp_cwd, write_nml
 
 
 def run_filter_topo(
@@ -19,7 +17,7 @@ def run_filter_topo(
     """
     Apply topographic filtering to FV3 orography fields.
 
-    This function wraps the `fv3_filter_topo.sh` workflow, which invokes
+    This function wraps the UFS_UTILS `fv3gfs_filter_topo.sh` workflow, which invokes
     the `filter_topo` executable to smooth high-resolution orography fields
     produced by `make_orog`. The filtering step reduces steep gradients
     and small-scale noise in surface topography, improving model stability
@@ -116,12 +114,11 @@ def run_filter_topo(
                 "res": c_res,
             }
         }
-        with open("input.nml", "w") as f:
-            f90nml.write(nml, f)
+        write_nml(nml, Path("input.nml"))
 
         cmd = [f"{filter_topo}"]
 
         result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
         if result != 0:
-            log.error(msgs)
+            log.error("Topography filtering failed: %s", msgs)
             raise RuntimeError("Filtering topography failed")

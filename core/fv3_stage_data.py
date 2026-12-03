@@ -4,15 +4,15 @@ import os
 import shutil
 from pathlib import Path
 
-from fv3_runtime import log, sort_paths
+from fv3_regional_bc import link_bc_to_input
+from fv3_runtime import log
 from fv3_state import state
-from fv3_utils import copy_path, move_path
-from regional_bc import link_bc_to_input
+from fv3_utils import copy_path, ic_filename, move_path, sort_paths
 
 
 def stage_files() -> None:
 
-    log.info("Staging requred files and data")
+    log.info("Staging required files and data")
 
     n_nests = state.n_nests
 
@@ -59,7 +59,7 @@ def stage_files() -> None:
             if "tile" in f.name and "mosaic" not in f.name:
                 kind = "atm" if "atm" in f.name else "sfc"
                 name = "gfs" if kind == "atm" else "sfc"
-                dest = state.input / f"{name}_data.nest{nest_idx}.tile{tile}.nc"
+                dest = state.input / ic_filename(name, tile, state.gtype)
             else:
                 continue
 
@@ -103,7 +103,7 @@ def stage_files() -> None:
             move_path(f, new_file)
 
     # Rename nested orography files
-    for nest_dir, nest_idx in nest_dict.items():
+    for nest_idx in nest_dict.values():
         tile = int(nest_idx) + 5
 
         for f in list(state.input.glob(f"oro.C*.tile{tile}.nc")):
@@ -121,7 +121,8 @@ def stage_files() -> None:
         stage_regional_inputs()
 
 
-def _link(link: Path, target: Path) -> None:
+def symlink(link: Path, target: Path) -> None:
+    """Create a symbolic link from link to target."""
     link.unlink(missing_ok=True)
     link.symlink_to(os.path.relpath(target, start=link.parent))
 
@@ -147,9 +148,9 @@ def stage_regional_inputs() -> None:
     move_path(inp / "gfs_data.tile7.nc", inp / "gfs_data.nc")
     move_path(inp / "sfc_data.tile7.nc", inp / "sfc_data.nc")
 
-    _link(inp / "grid_spec.nc", grid / f"C{res}_mosaic.nc")
-    _link(inp / f"C{res}_grid.tile7.nc", grid / f"C{res}_grid.tile7.halo{halo}.nc")
-    _link(
+    symlink(inp / "grid_spec.nc", grid / f"C{res}_mosaic.nc")
+    symlink(inp / f"C{res}_grid.tile7.nc", grid / f"C{res}_grid.tile7.halo{halo}.nc")
+    symlink(
         inp / f"grid.tile7.halo{halo + 1}.nc",
         grid / f"C{res}_grid.tile7.halo{halo + 1}.nc",
     )

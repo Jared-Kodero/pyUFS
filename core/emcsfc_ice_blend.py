@@ -16,7 +16,7 @@ from pathlib import Path
 
 from fv3_runtime import fix_file, log
 from fv3_state import state
-from fv3_utils import find_tool
+from fv3_utils import find_tool, open_yaml
 
 GRID173 = (
     "0 0 0 0 0 0 0 0 4320 2160 0 0 89958000 42000 48 -89958000 359958000 83000 83000 0"
@@ -26,10 +26,9 @@ BLENDED = "seaice.5min.blend.grb"
 
 def run_ice_blend(work_dir: Path) -> Path:
     """Run emcsfc_ice_blend; returns the blended GRIB1 ice analysis."""
-    ims = Path(os.path.expandvars(str(state.ims_ice_file))).expanduser().resolve()
-    five_min = (
-        Path(os.path.expandvars(str(state.five_min_ice_file))).expanduser().resolve()
-    )
+    config = open_yaml(state.case_dir / "emcsfc_ice_blend.yaml")
+    ims = Path(config["ims_ice_file"])
+    five_min = Path(config["five_min_ice_file"])
     for path, what in ((ims, "IMS ice"), (five_min, "MMAB 5-minute ice")):
         if not path.exists():
             raise FileNotFoundError(f"{what} file not found: {path}")
@@ -109,5 +108,5 @@ def run_ice_blend(work_dir: Path) -> Path:
     out = work_dir / BLENDED
     if not out.exists():
         raise RuntimeError(f"emcsfc_ice_blend wrote no {out} (see {log_file})")
-    log.info(f"emcsfc_ice_blend wrote the ice analysis {out}")
+    log.info("Generated ice analysis with emcsfc_ice_blend: %s", out)
     return out

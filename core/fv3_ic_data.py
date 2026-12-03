@@ -1,18 +1,98 @@
 from __future__ import annotations
 
+import fcntl
+import glob
 import os
 import time
 from pathlib import Path
 from typing import Literal
 
+import eccodes
 import numpy as np
 import pandas as pd
 import xarray as xr
-from pyproj import Proj
-
 from fv3_runtime import log
 from fv3_state import save_fv3_state, state
 from fv3_utils import find_tool, remove_path, run_cmd
+from pyproj import Proj
+
+# Models get_ic_data can supply, by download or from state.ic_grib_files.
+IC_MODELS = ("GFS", "HRRR")
+
+
+def validate_ic_grib_files() -> None:
+    """Check ic_grib_files before any work: known models, path lists, files present."""
+    if state.ic_grib_files is None:
+        return
+    if not isinstance(state.ic_grib_files, dict):
+        raise TypeError(
+            "ic_grib_files must map models to paths, e.g. {GFS: /data/gfs/*.grib2}"
+        )
+
+    unknown = set(state.ic_grib_files) - set(IC_MODELS)
+    if unknown:
+        raise ValueError(
+            f"ic_grib_files: unsupported models {sorted(unknown)}; "
+            + f"use {', '.join(IC_MODELS)}"
+        )
+
+    for model, patterns in state.ic_grib_files.items():
+        if isinstance(patterns, str):
+            patterns = [patterns]
+        if not isinstance(patterns, (list, tuple)) or not patterns:
+            raise ValueError(
+                f"ic_grib_files {model}: give a path, glob or list of them"
+            )
+        if not all(isinstance(p, (str, Path)) and str(p) for p in patterns):
+            raise ValueError(f"ic_grib_files {model}: every entry must be a path")
+
+        missing = [
+            p
+            for p in patterns
+            if not glob.glob(os.path.expandvars(os.path.expanduser(str(p))))
+        ]
+        if missing:
+            raise FileNotFoundError(
+                f"ic_grib_files {model}: no files match {', '.join(map(str, missing))}"
+            )
+
+
+def staged_ic_file(
+    external_model: str, datetime: pd.Timestamp, forecast_hour: int
+) -> tuple[str, str]:
+    """(directory, name) of the ic_grib_files entry for this model, cycle and lead."""
+    unknown = set(state.ic_grib_files) - {"GFS", "HRRR"}
+    if unknown:
+        raise ValueError(
+            f"ic_grib_files: unsupported models {sorted(unknown)}; use GFS, HRRR"
+        )
+
+    patterns = state.ic_grib_files[external_model]
+    found = {}
+    for pattern in [patterns] if isinstance(patterns, str) else patterns:
+        for name in glob.glob(os.path.expandvars(os.path.expanduser(pattern))):
+            with open(name, "rb") as file:
+                gid = eccodes.codes_grib_new_from_file(file)
+                eccodes.codes_set(gid, "stepUnits", "h")
+                cycle = pd.to_datetime(
+                    f"{eccodes.codes_get(gid, 'dataDate')}{eccodes.codes_get(gid, 'dataTime'):04d}",
+                    format="%Y%m%d%H%M",
+                )
+                found[Path(name).resolve()] = (cycle, eccodes.codes_get(gid, "endStep"))
+                eccodes.codes_release(gid)
+
+    wanted = (pd.Timestamp(datetime), forecast_hour)
+    matches = [path for path, key in found.items() if key == wanted]
+    if len(matches) != 1:
+        listed = "\n".join(
+            f"  {p}: {c:%Y%m%d%H} f{h:03d}" for p, (c, h) in found.items()
+        )
+        raise FileNotFoundError(
+            f"{len(matches)} files in ic_grib_files {external_model} for the "
+            + f"{wanted[0]:%Y%m%d%H} cycle, f{forecast_hour:03d}. Files given:\n{listed}"
+        )
+
+    return str(matches[0].parent), matches[0].name
 
 
 def wget(url: str, output_path: Path, attempts: int = 5) -> bool:
@@ -28,7 +108,8 @@ def wget(url: str, output_path: Path, attempts: int = 5) -> bool:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     # Download to a temporary name and rename on success, so a job killed
     # mid-download never leaves a truncated file that a rerun would reuse.
-    partial = output_path.with_name(f".{output_path.name}.part")
+    partial = output_path.parent / ".tmp" / output_path.name
+    partial.parent.mkdir(exist_ok=True)
     cmd = [
         find_tool("wget"),
         "-q",
@@ -64,9 +145,9 @@ def download_data(
 ) -> None:
     for url, source in zip(urls, sources):
         if wget(url, output_path):
-            log.info(f"Successfully retrieved {external_model} IC data from {source}")
+            log.info("Retrieved %s IC data from %s", external_model, source)
             return external_model
-        log.warning(f"Failed to retrieve {external_model} IC data from {source}")
+        log.warning("Failed to retrieve %s IC data from %s", external_model, source)
 
     raise RuntimeError(
         f"All download sources failed for {external_model} at {datetime}.\nAttempted URLs:\n{urls}"
@@ -95,15 +176,23 @@ def get_ic_data(
 
     """
 
+    if external_model in (state.ic_grib_files or {}):
+        staged = staged_ic_file(external_model, datetime, forecast_hour)
+        return staged
+
     date = datetime.strftime("%Y%m%d")
     year = datetime.strftime("%Y")
     hour = datetime.strftime("%H")
+    # Downloads are kept beside fix_src, shared by all cases and members, and
+    # linked into the case's IC directory.
+
+    cache_dir = state.fix_src.resolve().parent / "IC" / external_model
+    cache_dir.mkdir(parents=True, exist_ok=True)
     root_dir = state.ic_data / external_model
     root_dir.mkdir(parents=True, exist_ok=True)
 
     if external_model == "GFS":
-        fh_str = str(forecast_hour).zfill(3)
-        fh = f"f{fh_str}"
+        fh = f"f{forecast_hour:03d}"
 
         # Primary: NOAA AWS S3
         noaa_base = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
@@ -114,23 +203,12 @@ def get_ic_data(
         ncar_base = "https://tds.gdex.ucar.edu/thredds/fileServer/files/g/d084001"
         ncar_url = f"{ncar_base}/{year}/{date}/gfs.0p25.{date}{hour}.{fh}.grib2"
 
+        urls = [noaa_url, ncar_url]
+        sources = ["NOAA AWS S3", "NCAR GDEX"]
         local_file = f"GFS.{date}{hour}Z.{fh}.0p25deg.grib2"
-        output_path = root_dir / local_file
-
-        if not output_path.exists():
-            download_data(
-                urls=[noaa_url, ncar_url],
-                sources=["NOAA AWS S3", "NCAR GDEX"],
-                output_path=output_path,
-                external_model=external_model,
-                datetime=datetime,
-            )
-
-        return str(root_dir), local_file
 
     elif external_model == "HRRR":
-        fh_str = str(forecast_hour).zfill(2)
-        fh = f"f{fh_str}"
+        fh = f"f{forecast_hour:02d}"
         product = f"wrfnat{fh}"
 
         # Primary: NOAA AWS S3
@@ -141,22 +219,35 @@ def get_ic_data(
         gcs_base = "https://storage.googleapis.com/high-resolution-rapid-refresh"
         gcs_url = f"{gcs_base}/hrrr.{date}/conus/hrrr.t{hour}z.{product}.grib2"
 
+        urls = [noaa_url, gcs_url]
+        sources = ["NOAA AWS S3", "Google Cloud Storage"]
         local_file = f"HRRR.{date}{hour}Z.{fh}.3km.grib2"
-        output_path = root_dir / local_file
 
+    else:
+        raise ValueError(f"Unsupported external model: {external_model}")
+
+    output_path = cache_dir / local_file
+    lock_dir = cache_dir / ".lock"
+    lock_dir.mkdir(exist_ok=True)
+    # One job downloads while the others block here, then find the file.
+    # POSIX (lockf) locks are honoured across nodes on GPFS.
+    lockfile = lock_dir / output_path.with_suffix(".lock").name
+    with open(lockfile, "w") as lock:
+        fcntl.lockf(lock, fcntl.LOCK_EX)
         if not output_path.exists():
             download_data(
-                urls=[noaa_url, gcs_url],
-                sources=["NOAA AWS S3", "Google Cloud Storage"],
+                urls=urls,
+                sources=sources,
                 output_path=output_path,
                 external_model=external_model,
                 datetime=datetime,
             )
 
-        return str(root_dir), local_file
+    link = root_dir / local_file
+    link.unlink(missing_ok=True)
+    link.symlink_to(output_path)
 
-    else:
-        raise ValueError(f"Unsupported external model: {external_model}")
+    return str(root_dir), local_file
 
 
 def validate_hrrr_bounds(tile: int) -> str:
@@ -230,11 +321,12 @@ def validate_hrrr_bounds(tile: int) -> str:
 
 def preprocess_only():
     files_to_rm = []
-    for pattern in ["*.out", "shield.native", "*table*"]:
+    for pattern in ["*.out", "*table*"]:
         files_to_rm.extend(state.case_dir.glob(pattern))
     remove_path(*files_to_rm)
     state.resubmit_idx = 0
     state.restart_no = 0
     state.preprocess_only = False
+    log.info("Completed preprocess-only run")
 
     save_fv3_state()

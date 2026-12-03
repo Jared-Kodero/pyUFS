@@ -23,12 +23,11 @@ import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
+from fv3_state import state
 from matplotlib.collections import LineCollection
 from matplotlib.colors import hsv_to_rgb, rgb_to_hsv, to_hex, to_rgb, to_rgba
 from matplotlib.patches import PathPatch, Polygon, Rectangle
 from matplotlib.path import Path as MplPath
-
-from fv3_state import state
 
 log = logging.getLogger("PREPROCESS")
 
@@ -477,7 +476,7 @@ def draw_land(
                     if clip_path is not None:
                         for patch in patches:
                             patch.set_clip_path(clip_path)
-    except Exception:  # noqa: BLE001 - plotting is diagnostic; never fail the run
+    except Exception:  # noqa: BLE001
         return
 
 

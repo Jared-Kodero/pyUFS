@@ -340,15 +340,15 @@ def open_grib(path: str | Path) -> xr.DataTree:
                             (
                                 da.from_delayed(
                                     dask.delayed(decode)(
-                                        *spans[slots[(t, l)]], shape, index
+                                        *spans[slots[(t, level)]], shape, index
                                     ),
                                     (1, 1, *shape),
                                     np.float32,
                                 )
-                                if (t, l) in slots
+                                if (t, level) in slots
                                 else empty
                             )
-                            for l in levels
+                            for level in levels
                         ],
                         axis=1,
                     )

@@ -1,10 +1,9 @@
 from pathlib import Path
 
 import dask
-
-from fv3_runtime import get_launcher, log, require_fix_files, staged_files, tmp_cwd
+from fv3_runtime import get_launcher, log, require_fix_files, staged_files
 from fv3_state import state
-from fv3_utils import copy_path, run_cmd
+from fv3_utils import copy_path, run_cmd, tmp_cwd
 
 
 def _run_make_orog_gsl(
@@ -71,14 +70,14 @@ def _run_make_orog_gsl(
             result, msgs = run_cmd(cmd, stdin=fin, stdout=log_file, stderr=log_file)
 
         if result != 0:
-            log.error(msgs)
+            log.error("orog_gsl failed for tile %s: %s", tile, msgs)
             raise RuntimeError(f"Failed to run orog_gsl for tile: [{tile}]")
 
         # Move outputs
         for nc in workdir.glob("C*oro_data_*.nc"):
             copy_path(nc, f"{out_dir}/")
 
-        log.info(f"ORO_DATA FILES CREATED IN: {out_dir}")
+        log.info("Generated GSL orography files in %s", out_dir)
         return list(out_dir.glob("C*oro_data_*.nc"))
 
 
@@ -127,6 +126,8 @@ def run_make_orog_gsl(
 
     if staged_files(mod_dir):
         return  # copied with the staged orography by run_make_orog
+    if make_gsl_orog:
+        log.info("Generating GSL orography")
 
     args = [
         (

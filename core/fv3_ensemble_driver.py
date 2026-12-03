@@ -2,7 +2,6 @@ from pathlib import Path
 
 import numpy as np
 import xarray as xr
-
 from fv3_runtime import log
 from fv3_state import compute_checksum, state
 
@@ -98,7 +97,7 @@ def ensemble_config():
     if state.ensemble_id == 1:
         return  # 1 member is the control, so no need to perturb
 
-    log.info(f"Generating ensemble member for ensemble {state.ensemble_id}")
+    log.info("Generating ensemble member %d", state.ensemble_id)
 
     checksum = compute_checksum(
         state,
@@ -113,6 +112,7 @@ def ensemble_config():
     )
 
     seed = int(checksum, 16) % (2**32)
+    state.ensemble_seed = seed
     rng = np.random.default_rng(seed)
 
     target_vars = {"t"}  # only perturb temperature enough for div of ensemble

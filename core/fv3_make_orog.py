@@ -1,10 +1,9 @@
 from pathlib import Path
 
 import dask
-
-from fv3_runtime import get_launcher, log, require_fix_files, staged_files, tmp_cwd
+from fv3_runtime import get_launcher, log, require_fix_files, staged_files
 from fv3_state import state
-from fv3_utils import copy_path, run_cmd
+from fv3_utils import copy_path, run_cmd, tmp_cwd
 
 
 def _run_make_orog(
@@ -89,7 +88,7 @@ def _run_make_orog(
             result, msgs = run_cmd(cmd, stdin=fin, stdout=log_file, stderr=log_file)
 
         if result != 0:
-            log.error(msgs)
+            log.error("orog failed for tile %s: %s", tile, msgs)
             raise RuntimeError(f"Failed to generate orography for tile: [{tile}]")
 
         # Output file
@@ -117,7 +116,7 @@ def run_make_orog(
     """
     Generate orography NetCDF files for FV3 cubed-sphere or lat-lon grids.
 
-    This function wraps the `fv3_make_orog.sh` workflow, which produces
+    This function wraps the UFS_UTILS `fv3gfs_make_orog.sh` workflow, which produces
     FV3-compatible orography files using high-resolution static datasets such
     as GMTED2010 or GTOPO30. The resulting files are used for surface
     topography initialization in FV3-based models (e.g., UFS, GEFS, GFDL-FV3).
@@ -160,12 +159,13 @@ def run_make_orog(
 
     reused = staged_files(mod_dir)
     if reused:
-        log.info(f"Using existing orography files from {mod_dir}")
+        log.info("Using existing orography files from %s", mod_dir)
         Path(out_dir).mkdir(parents=True, exist_ok=True)
         for file in reused:
             copy_path(file, out_dir / file.name)
         return
 
+    log.info("Generating orography")
     args = [
         (
             c_res,

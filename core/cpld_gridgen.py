@@ -13,12 +13,10 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-import f90nml
 import xarray as xr
-
 from fv3_runtime import fix_file, get_launcher, log
 from fv3_state import state
-from fv3_utils import find_tool, run_cmd
+from fv3_utils import find_tool, open_yaml, run_cmd, write_nml
 
 # NI, NJ, bathymetry, edits and mask edit per resolution (cpld_gridgen.sh).
 RESOLUTIONS = {
@@ -95,7 +93,7 @@ def _gridgen(
             ]
             result, msgs = run_cmd(cmd, cwd=out_dir, stdout=log_file, stderr=log_file)
             if result != 0:
-                log.error(msgs)
+                log.error("ncremap failed for rect.%s: %s", rect, msgs)
                 raise RuntimeError(f"ncremap failed for rect.{rect} (see {log_file})")
 
     # Directory names are character(256) and joined with file names in the
@@ -122,7 +120,7 @@ def _gridgen(
             "do_postwgts": postwgts,
         }
     }
-    f90nml.write(nml, out_dir / "grid.nml", force=True)
+    write_nml(nml, out_dir / "grid.nml")
 
     cmd = [*get_launcher(1), str(state.ufs_bin_dir / "cpld_gridgen")]
     result, msgs = run_cmd(cmd, cwd=out_dir, stdout=log_file, stderr=log_file)
@@ -133,7 +131,7 @@ def _gridgen(
     scrip = out_dir / f"Ct.mx{res}_SCRIP_land.nc"
     cice = out_dir / f"grid_cice_NEMS_mx{res}.nc"
     if result != 0 or not scrip.exists() or not cice.exists():
-        log.error(msgs)
+        log.error("cpld_gridgen failed for mx%s: %s", res, msgs)
         raise RuntimeError(f"cpld_gridgen failed for mx{res} (see {log_file})")
 
     mesh = out_dir / f"mesh.mx{res}.nc"
@@ -146,20 +144,23 @@ def _gridgen(
     ]
     result, msgs = run_cmd(cmd, cwd=out_dir, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("ESMF_Scrip2Unstruct failed for mx%s: %s", res, msgs)
         raise RuntimeError(f"ESMF_Scrip2Unstruct failed for mx{res} (see {log_file})")
 
     # ncks -O -v kmt
     with xr.open_dataset(cice) as ds:
         ds[["kmt"]].load().to_netcdf(out_dir / f"kmtu_cice_NEMS_mx{res}.nc")
-    log.info(f"cpld_gridgen wrote the mx{res} grids for {atmres} in {out_dir}")
+    log.info(
+        "Generated mx%s grids for %s with cpld_gridgen in %s", res, atmres, out_dir
+    )
 
 
 def run_cpld_gridgen() -> None:
     if not state.run_cpld_gridgen:
         return
-    res = gridgen_res(state.cpld_gridgen_res)
-    postwgts = bool(state.cpld_gridgen_postwgts)
+    config = open_yaml(state.case_dir / "cpld_gridgen.yaml")
+    res = config["cpld_gridgen_res"]
+    postwgts = bool(config["cpld_gridgen_postwgts"])
     out_dir = Path(state.ic_data) / "cpld_gridgen"
     out_dir.mkdir(parents=True, exist_ok=True)
     fv3_dir = Path(state.tmp) / "cpld_gridgen"

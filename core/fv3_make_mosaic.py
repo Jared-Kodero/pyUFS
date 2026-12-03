@@ -1,10 +1,9 @@
 from pathlib import Path
 
 import dask
-
-from fv3_runtime import get_launcher, get_newres, log, staged_files, tmp_cwd
+from fv3_runtime import get_launcher, log, staged_files
 from fv3_state import state
-from fv3_utils import copy_path, run_cmd
+from fv3_utils import copy_path, get_newres, run_cmd, tmp_cwd
 
 
 def _mosaic_for_uniform_and_stretch(
@@ -27,7 +26,7 @@ def _mosaic_for_uniform_and_stretch(
 
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_solo_mosaic failed: %s", msgs)
         raise RuntimeError("Failed to generate mosaic")
 
 
@@ -54,7 +53,7 @@ def _mosaic_for_i_nest(
 
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_solo_mosaic failed for nest tile %s: %s", tile, msgs)
         raise RuntimeError(f"Failed to generate mosaic for nest tile: [{tile}]")
 
 
@@ -77,7 +76,7 @@ def _mosaic_for_nest(c_res: int, out_dir: Path, make_solo_mosaic: str, log_file:
 
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_solo_mosaic failed for the coarse global mosaic: %s", msgs)
         raise RuntimeError("Failed to generate coarse mosaic for global tiles")
 
     # 2. For all tiles
@@ -99,7 +98,7 @@ def _mosaic_for_nest(c_res: int, out_dir: Path, make_solo_mosaic: str, log_file:
 
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_solo_mosaic failed for the global and nest tiles: %s", msgs)
         raise RuntimeError("Failed to generate mosaic for global and nest tiles")
 
     nested_tiles = [i + 7 for i in range(state.n_nests)]
@@ -149,7 +148,7 @@ def _mosaic_for_regionalgfdl(
 
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_solo_mosaic failed for the regional GFDL grid: %s", msgs)
         raise RuntimeError("Failed to generate mosaic for regional GFDL grid")
 
 
@@ -175,7 +174,7 @@ def _mosaic_for_regionalesg(
 
     result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_solo_mosaic failed for the regional ESG grid: %s", msgs)
         raise RuntimeError("Failed to generate mosaic for regional ESG grid")
 
 

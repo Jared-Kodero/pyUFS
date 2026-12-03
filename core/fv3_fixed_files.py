@@ -2,11 +2,10 @@ import os
 from pathlib import Path
 
 import pandas as pd
-
-from fv3_runtime import fix_file, log, read_namelist
+from fv3_runtime import fix_file, log
 from fv3_state import state
 from fv3_update_fix import PHYSICS_FILES, volcanic_files
-from fv3_utils import copy_path
+from fv3_utils import copy_path, open_nml
 
 # Earliest year of the CO2 record (co2dat_4a/global_co2historicaldata_1956.txt).
 CO2_FIRST_YEAR = 1956
@@ -47,21 +46,24 @@ def co2_file(year: int) -> Path | None:
         if path is not None:
             if y != year:
                 log.warning(
-                    f"co2historicaldata_{year}.txt unavailable; staging {y}, from "
-                    + "which the model extrapolates CO2"
+                    "Staging co2historicaldata of %d: %d is unavailable, so the model "
+                    + "extrapolates CO2",
+                    y,
+                    year,
                 )
             return path
     return None
 
 
 def update_fixed_files():
+    log.info("Staging fixed files")
     fix_dir = state.fix_src / "am"
 
     for name in PHYSICS_FILES:
         fix_file(f"am/{name}")
         link_fixed_file(fix_dir / name)
 
-    ictm = read_namelist(state.case_dir / "input.nml")["gfs_physics_nml"].get("ictm", 0)
+    ictm = open_nml(state.case_dir / "input.nml")["gfs_physics_nml"].get("ictm", 0)
     if ictm >= 10000 and ictm % 10 == 0:
         year = ictm // 10
         # ictm = yyyy0: the model stops if the table of exactly this year is missing
@@ -71,8 +73,7 @@ def update_fixed_files():
                 f"co2historicaldata_{year}.txt not found in {fix_dir}"
             )
         link_fixed_file(fix_dir / path.name)
-    elif state.plugins.get("pamip", {}).get("experiment") is None:
-        # with a PAMIP experiment, pamip refreshes the CO2 table after patching
+    else:
         for year in run_years():
             path = co2_file(year)
             if path is None:

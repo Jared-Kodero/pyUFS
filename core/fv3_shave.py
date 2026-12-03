@@ -14,7 +14,7 @@ def run_single_shave(
     cmd: list,
     tmp_dir: Path,
     tmp_ic_dir: Path,
-    log_file: str,
+    log_file: Path,
 ):
     """Run shave once for both orog and grid files at given halo."""
     halo_tag = f"halo{halo}"
@@ -41,7 +41,7 @@ def run_single_shave(
                 cmd, stdin=fin, cwd=tmp_dir, stdout=log_file, stderr=log_file
             )
         if result != 0:
-            log.error(msgs)
+            log.error("shave failed for %s: %s", control.name, msgs)
             raise RuntimeError(f"shave failed for {control.name}")
 
     # Copy outputs to final filenames

@@ -1,10 +1,7 @@
-# nesting.py
-
 from pathlib import Path
 
 import numpy as np
 import xarray as xr
-
 from fv3_runtime import log
 from fv3_state import FV3State, save_fv3_state, state
 from fv3_utils import cres_to_deg, run_cmd
@@ -145,7 +142,7 @@ def gen_global_nest_parent(c_res: int, grid_dir: Path | None = None) -> Path:
 
     result, msgs = run_cmd(cmd, cwd=grid_dir, stdout=log_file, stderr=log_file)
     if result != 0:
-        log.error(msgs)
+        log.error("make_hgrid failed for the global uniform grid: %s", msgs)
         raise RuntimeError("Failed to generate global uniform grid")
     return grid_dir
 
