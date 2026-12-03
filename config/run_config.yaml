@@ -1,0 +1,140 @@
+# Defaults and valid keys; a case run_config.yaml overrides them and unknown keys are rejected.
+include: null # Additional run configuration files to include; can be a string or a list of strings.
+
+# 0. Job environment
+# Paths expand variables such as $USER and $HOME.
+fix_src: /oscar/data/deeps/shared/gfdl_shield/pyUFS/fix # Writable static-data directory; missing files are downloaded here.
+case_root: /jobtmp/$USER/gfdl_shield # Case and run directory (<parent>/<case_name>); set it to scratch or any shared path to keep cases.
+archive_root: $HOME/data/$USER/data/models/gfdl_shield/archive # Archive base directory.
+archive_subdir: null # Directory below archive_root that groups cases, e.g. hindcast; required when archive_data is true. Outputs go to <archive_root>/<archive_subdir>/<parent>/<case_name>.
+shield_use_container: false # false runs the native shield_exe (required for multi-node); true runs SHiELD from shield_image on a single node and ignores shield_exe.
+preprocess_use_container: false # false runs the native UFS_UTILS in ufs_bin_dir (envs/pyufs and modules, see setup_all.sh); true runs UFS_UTILS from preprocess_image, with the Python of envs/pyufs, and ignores ufs_bin_dir.
+ufs_bin_dir: /oscar/data/deeps/shared/gfdl_shield/bin/preprocessing # Directory of the UFS_UTILS executables (chgres_cube, orog, ...); used and required (must exist) when preprocess_use_container is false.
+shield_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/shield.sif # Model container; used only when shield_use_container is true.
+preprocess_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/preprocess.sif # Preprocessing container; used only when preprocess_use_container is true.
+containers_root: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers # Container install directory; image paths must point here.
+container_bindpath: ["/oscar", "/sss", "/users", "/jobtmp"] # Existing paths mounted in containers; include all workflow directories, pyUFS and the resolved envs/pyufs.
+modules: ["hpcx-mpi", "netcdf-mpi", "libyaml"] # Host modules for the native shield_exe and, when ufs_bin_dir is set, for preprocessing and regridding.
+shield_release: "202411" # or "202604"; null selects 202411. Must match the release of shield_exe.
+shield_exe: /oscar/data/deeps/shared/gfdl_shield/pyUFS/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x # Native executable of shield_release; used and required (must exist) when shield_use_container is false.
+
+# 1. SLURM submission
+# n_cpus is rounded down to a multiple of n_nodes
+# Multi-node jobs need a native shield_exe.
+constraint_node: null # SLURM --constraint; null omits it.
+exclusive_node: false # Request an exclusive node.
+walltime: 24 # Hours per job segment.
+n_nodes: 4 # SLURM node count.
+n_cpus: 192 # Total MPI tasks; rounded down to a multiple of n_nodes.
+partition: batch # SLURM partition.
+n_cpus_per_task: 1 # CPUs per task.
+job_mem_gb: null # Total job memory [GB]; null uses the scheduler default (also when <= 2 GB per task).
+sbatch_options: "" # Additional sbatch flags, passed unchanged.
+logfile: shield_driver # Driver log basename; ".log" is added (a trailing ".log" is ignored); ensembles add a member number.
+
+# 2. Case metadata
+case_name: null # Case ID; null uses the directory name.
+description: # Optional experiment label.
+fv3_debug: false # Enable verbose FV3 diagnostics.
+archive_data: true # Archive outputs after the final segment.
+merge_freq: -1 # -1: merge at end; 0: no merging; n: merge every n segments.
+
+# Diagnostics
+# Use a case-local diag_table, or diag_table.yaml with use_modern_diag.
+# YAML tables must match the build.
+# Incomplete intervals at segment ends are dropped; align segment lengths.
+# For monthly means: start 00Z on day 1, use month-length segments, and average
+# each field (legacy: .true.; YAML: reduction: average).
+# Set fhzero = fdiag for averaged precipitation. Both use
+# diagnostic_interval_hours (default 1 h; 6 h recommended for monthly means).
+# fdiag/fhzero must be multiples of dt_atmos; input.yaml may override them.
+# Monthly/yearly segments use fhswr = fhlwr >= 3600 s.
+# Monthly C96 guidance: dt_atmos=600 s, k_split=2, n_split=6.
+use_modern_diag: false # Use case-local diag_table.yaml (required); data_table.yaml is optional.
+pack_output: false # Pack final output as int16 with scale_factor/add_offset.
+diagnostic_interval_hours: null # Physics diagnostic interval [h]; sets both fdiag and fhzero.
+fv3_print_freq: 0 # FV3 diagnostics: 0 off, -1 every step, positive value in hours.
+
+# 3. Execution control
+# Model start = init_datetime + forecast_hour.
+init_datetime: null # Required UTC IC cycle: YYYYMMDDHHZ; HH = 00, 06, 12, or 18.
+run_length: null # Required segment duration, in run_length_units.
+run_length_units: hours # hours | days | months | years; calendar units need start day <= 28.
+forecast_hour: 0 # IC lead [h]; regional runs require a multiple of 3.
+resubmit: 0 # Number of restarts; total segments = resubmit + 1.
+
+# 4. Ensemble configuration
+# Each member runs as a separate job with its own work directory and log.
+ensemble_run: false # Enable multi-member ensemble.
+n_ensembles: 0 # Number of members; >= 1 when ensemble_run is true.
+skip_ensembles: null # Member indices to skip, e.g. [1, 3, 5].
+run_ensembles: null # Only these members run, e.g. [2, 5]; null runs all; skip_ensembles still applies.
+
+# 5. Initial conditions and preprocessing
+# Generate grid/ICs from GFS/HRRR via chgres_cube; override source selection
+# with case-local chgres_cube.yaml.
+model_input_dir: null # Pre-staged IC bundle when generate_ic_data is false.
+generate_ic_data: true # Generate grid and initial conditions.
+ic_grib_files: null # {GFS: path(s), HRRR: path(s)}, globs allowed; a listed model is read from these files (matched by cycle and lead) instead of downloaded.
+preprocess_only: false # Stage grid and ICs, then exit.
+preprocess_grid_only: false # Generate grid only; implies preprocess_only.
+preprocess_orog_only: false # Generate orography only; implies preprocess_only.
+
+# 5a. Surface analyses and coupled grids
+# These tools run during preprocessing of generated cold starts. Each is
+# configured by <tool>.yaml in the submit directory; keys and defaults are in
+# config/<tool>.yaml.
+run_global_cycle: false # Blend surface analyses into ICs (global/stretch/nest grids); global_cycle.yaml.
+run_emcsfc_snow: false # Build IMS/AFWA snow analysis; requires run_global_cycle; emcsfc_snow.yaml.
+run_emcsfc_ice_blend: false # Blend IMS/MMAB ice; requires run_global_cycle and NCEP grib_util; emcsfc_ice_blend.yaml.
+run_cpld_gridgen: false # Generate auxiliary MOM6/CICE6 grids (global only); SHiELD does not use them; cpld_gridgen.yaml.
+
+# 6. Horizontal grid
+# Approximate spacing: C96 100 km, C192 50 km, C384 25 km,
+# C768 13 km, C3072 3 km.
+c_res: C96 # Face resolution: C48, C96, C192, C384, C768, C1152, C3072.
+gtype: uniform # uniform | stretch | nest | regional_gfdl | regional_esg.
+target_lon: -96 # Grid center longitude [°] for stretch/regional_esg.
+target_lat: 35.0 # Grid center latitude [°] for stretch/regional_esg.
+stretch_factor: 1.0 # Schmidt factor; > 1 for stretch grids (larger = finer at target).
+
+# 6a. Nested grids (gtype: nest)
+# Contained boxes form telescoping nests; otherwise nests share a parent.
+# Telescoping ratios multiply (e.g. [4, 4, 2] gives ~3 km from C96).
+# Provide one bound per nest; the first box also defines regional_gfdl.
+refine_ratio: [3] # Per-nest refinement relative to parent; first also serves regional_gfdl.
+parent_tile: 6 # Parent tile (1–6); list allowed for sibling nests.
+halo: 3 # Boundary halo width; regional grids require 3.
+lon_min: null # Western nest bound(s) [°E]; crossing 0/180° is allowed.
+lon_max: null # Eastern nest bound(s) [°E].
+lat_min: null # Southern nest bound(s) [°N].
+lat_max: null # Northern nest bound(s) [°N].
+
+# 6b. Regional ESG grids (gtype: regional_esg)
+idim: 200 # Zonal model grid points.
+jdim: 200 # Meridional model grid points.
+delx: 0.0585 # Zonal supergrid spacing [°]; model spacing = 2 × delx.
+dely: 0.0585 # Meridional supergrid spacing [°]; model spacing = 2 × dely.
+
+# 7. Vertical grid and physics
+levels: 64 # Hybrid sigma-pressure levels.
+do_deep: false # Enable deep convection even where dx <= 4 km.
+
+# 8. Time stepping
+# Null values are chosen from resolution; the finest nest limits dt_atmos.
+# dt_dyn = dt_atmos/k_split; dt_acoustic = dt_atmos/(k_split*n_split).
+# k_split and n_split lists must have one entry per grid (global + nests).
+# Finer grids generally require smaller timesteps for CFL stability.
+dt_atmos: null # Atmospheric timestep [s]; null selects automatically.
+dt_cpld: null # Coupling step [s]; null = dt_atmos; otherwise a multiple of dt_atmos.
+k_split: null # Remap splits per atmosphere step, ordered [global, nests...].
+n_split: null # Acoustic substeps per remap split, ordered [global, nests...].
+
+# 9. Surface and orography
+lake_cutoff: 0.2 # Lake/land fraction threshold.
+add_lake: false # Add lake fraction/depth (uniform/regional_gfdl); no lake model.
+make_gsl_orog: false # Generate GSL drag files; unused by SHiELD physics.
+
+# 10. Plugins
+# Optional modules in plugins/ are set in a separate YAML file: a mapping of plugin name
+plugins_config: null # Path to the plugins file ($VAR and ~ expanded; a relative path is taken from the submit directory); null: no plugins.

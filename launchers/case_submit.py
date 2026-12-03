@@ -4,7 +4,7 @@
 
 Submission chain
 ----------------
-    case_submit.sh                  root entrypoint; deactivates conda
+    case_submit.sh                  root entrypoint; requires envs/pyufs
       -> launchers/case_submit.py   this file; validates run_config.yaml and
                                     resolves it into CASE_* environment variables
       -> launchers/sbatch.sh        turns the CASE_* variables into sbatch flags
@@ -15,13 +15,12 @@ Usage
 -----
 Run ``case_submit.sh`` from the case directory, the directory that holds the
 case-local ``run_config.yaml``. Nothing is read from the repository copy of
-``config/<release>/run_config.yaml`` and ``config/shared/run_config.yaml`` except the
-defaults and the list of valid keys.
+``config/run_config.yaml`` except the defaults and the list of valid keys.
 
 What this script does
 ---------------------
 1. Reads ``<cwd>/run_config.yaml`` and rejects any key that is not in
-   ``config/shared/run_config.yaml`` or ``config/<release>/run_config.yaml`` (a close match is suggested). YAML syntax errors
+   ``config/run_config.yaml`` (a close match is suggested). YAML syntax errors
    are reported with line and column.
 2. Fills every unset or null key from the default file, so a case file lists
    only what differs from the defaults.
@@ -52,19 +51,21 @@ Case identity and control
     SUBMIT_DIR, CASE_PARENT_DIR   submission directory (cwd of every job step) and its parent name
     CASE_ENSEMBLES, CASE_ENSEMBLE_ID      member count; member number (0 = single case)
     CASE_RESUBMIT_INDEX, CASE_RESUBMIT_MAX   segment counter and ``resubmit``
-    CASE_ARCHIVE, CASE_PREPROCESS_ONLY    0/1 switches
+    CASE_PREPROCESS_ONLY     0/1 switch
     CASE_ARCHIVE_SUBDIR      ``archive_subdir``: directory below ``archive_root``
     CASE_OUTPUT, CASE_LOG_FILE            ``logfile`` base name; per-job log path
     CASE_DATA_SYMLINK        ``run`` (single case) or ``memNN`` (ensemble) link
                              created in the case directory
 Native or container
-    NATIVE_PPREPRO_EXE       1 when ``ufs_bin_dir`` is set (preprocess and regrid run
-                             natively with the conda env in pyUFS/conda_env), else 0
-    CASE_MODULES             ``modules`` joined by spaces, loaded by case_run.sh when
-                             NATIVE_PPREPRO_EXE is 1
-    CASE_SHIELD_EXE          ``shield_exe`` (empty = container image)
-    PYUFS_PYTHON             python of pyUFS/conda_env/pyufs when NATIVE_PPREPRO_EXE is 1,
-                             else empty; launchers/preprocess and regrid run it
+    CASE_SHIELD_USE_CONTAINER       1 when ``shield_use_container`` is true (SHiELD runs
+                                    from ``shield_image``), else 0
+    CASE_PREPROCESS_USE_CONTAINER   1 when ``preprocess_use_container`` is true
+                                    (UFS_UTILS and regridding run from ``preprocess_image``)
+    CASE_MODULES             ``modules`` joined by spaces, loaded by launchers/env.sh when
+                             CASE_PREPROCESS_USE_CONTAINER is 0
+    PYUFS_PYTHON             python of pyUFS/envs/pyufs, with the env path resolved;
+                             launchers/preprocess, regrid, shield_hook and finalize
+                             run it, in container mode inside preprocess_image
 Paths
     PYUFS_DIR, FIX_SRC, CASE_ROOT_DIR, ARCHIVE_ROOT_DIR,
     SHIELD_SIF, PREPROCESS_SIF, CONTAINERS_DIR,
@@ -88,40 +89,35 @@ logger = logging.getLogger("Case.Submit")
 # SCRIPT_DIR is the resolved path of this file (not its directory); the
 # repository root is therefore SCRIPT_DIR.parent.parent.
 SCRIPT_DIR = Path(__file__).resolve()
-sys.path.insert(0, str(SCRIPT_DIR.parent.parent / "src"))
+sys.path.insert(0, str(SCRIPT_DIR.parent.parent / "core"))
 
 try:
-    from fv3_yaml import load_config
+    from fv3_utils import load_config
+    from release import resolve_release, resolve_runtime
 except ModuleNotFoundError as error:
     if error.name != "yaml":
         raise
     logger.error("PyYAML is not installed in the current Python environment")
     sys.exit(1)
 
-from release import case_release
 
 # The case file is always taken from the directory the command is run in.
 RUN_CFG_PATH = Path.cwd() / "run_config.yaml"
 
 if not RUN_CFG_PATH.exists():
-    logger.error(f"File not found: {RUN_CFG_PATH}")
+    logger.error("File not found: %s", RUN_CFG_PATH)
     sys.exit(1)
 
-try:
-    RELEASE = case_release(RUN_CFG_PATH)
-except ValueError as error:
-    logger.error(f"{RUN_CFG_PATH}: {error}")
-    sys.exit(1)
 
-DEFAULT_CFG_PATH = SCRIPT_DIR.parent.parent / "config" / RELEASE / "run_config.yaml"
+DEFAULT_CFG_PATH = SCRIPT_DIR.parent.parent / "config" / "run_config.yaml"
 
 
 def load_or_exit(path: Path) -> dict:
     """Read a configuration file with its includes; a bad file ends the submission."""
     try:
         return load_config(path)
-    except ValueError as error:  # YamlError, circular or conflicting includes
-        print(f"ERROR: {error}")
+    except (TypeError, ValueError) as error:  # bad YAML, not a mapping, include errors
+        logger.error(error)
         sys.exit(1)
 
 
@@ -141,22 +137,23 @@ def validate_yaml(data, path: Path):
                 cutoff=0.6,
             )
 
-            message = f"ERROR: Unknown configuration key in run_config.yaml: `{key}`."
+            message = f"Unknown configuration key in run_config.yaml: `{key}`."
 
             if suggestions:
                 message += f" Did you mean {suggestions[0]!r}?"
 
-            print(message)
-            print(f"\nPlease check the configuration file: {path}")
-            print(
-                f"For a full list of keys and description of each key, refer to the default configuration files:\n\t{DEFAULT_CFG_PATH.parent.parent / 'shared' / 'run_config.yaml'}\n\t{DEFAULT_CFG_PATH}"
+            logger.error(message)
+            logger.error("Please check the configuration file: %s", path)
+            logger.error(
+                "For a full list of keys and a description of each key, refer to "
+                + "the default configuration file: %s",
+                DEFAULT_CFG_PATH,
             )
             sys.exit(1)
 
-        if key == "plugins_config":
-            if data[key]:
-                # try loading the plugins file, with its includes
-                _ = load_or_exit(Path(data[key]))
+        if key == "plugins_config" and data[key]:
+            # try loading the plugins file, with its includes
+            _ = load_or_exit(Path(data[key]))
 
 
 def get_paths(cfg: dict):
@@ -277,9 +274,10 @@ def get_config():
     default file. The checks below stop the submission before anything is
     queued, so a bad request fails at the prompt rather than in the queue:
 
-    * ``shield_exe`` is required for multi-node runs (the container image is
-      single-node only). ``shield_exe`` and ``ufs_bin_dir`` must exist when
-      set;
+    * ``shield_use_container`` and ``preprocess_use_container`` select the
+      execution mode explicitly. ``shield_exe`` and ``ufs_bin_dir`` are
+      required and must exist only when the matching switch is false, and the
+      SHiELD container is single-node only (see ``release.resolve_runtime``);
     * ``ensemble_run`` and ``n_ensembles`` must agree.
 
     Derived values:
@@ -329,29 +327,25 @@ def get_config():
     ntasks_per_node = n_tasks // n_nodes
     ntasks_total = ntasks_per_node * n_nodes
 
-    # A set executable path must exist; unset runs the container.
-    shield_exe = os.path.expandvars(str(cfg["shield_exe"] or ""))
-    ufs_bin_dir = os.path.expandvars(str(cfg["ufs_bin_dir"] or ""))
-    if shield_exe and not Path(shield_exe).is_file():
-        logger.error(f"shield_exe not found: {shield_exe}")
+    # The use_container switches choose the mode; native paths are checked only
+    # for a side that is not containerized.
+    try:
+        mode = resolve_runtime(cfg, n_nodes)
+    except ValueError as error:
+        logger.error(error)
         sys.exit(1)
-    if ufs_bin_dir and not Path(ufs_bin_dir).is_dir():
-        logger.error(f"ufs_bin_dir not found: {ufs_bin_dir}")
+    shield_use_container = mode["shield_use_container"]
+    preprocess_use_container = mode["preprocess_use_container"]
+    # Reject an unknown release before queueing.
+    try:
+        resolve_release(cfg["shield_release"])
+    except ValueError as error:
+        logger.error(error)
         sys.exit(1)
-    # Native preprocessing runs with the Python of conda_env/pyufs (README, setup).
-    pyufs_python = ""
-    if ufs_bin_dir:
-        pyufs_python = str(
-            SCRIPT_DIR.parent.parent / "conda_env" / "pyufs" / "bin" / "python"
-        )
-        if not Path(pyufs_python).is_file():
-            logger.error(
-                f"Python of the pyufs conda environment not found: {pyufs_python}"
-            )
-            sys.exit(1)
-    if not shield_exe and n_nodes > 1:
-        logger.error("Multi-node runs need a native shield_exe (see the README).")
-        sys.exit(1)
+    # The Python stages run envs/pyufs natively and inside the preprocess image.
+    # The env path is resolved, so the container needs only its target bound.
+    pyufs_env = (SCRIPT_DIR.parent.parent / "envs" / "pyufs").resolve()
+    pyufs_python = str(pyufs_env / "bin" / "python")
 
     if not Path(os.path.expandvars(cfg["fix_src"])).is_dir():
         logger.error(
@@ -386,7 +380,8 @@ def get_config():
         or run_length < 1
     ):
         logger.error(
-            f"run_length must be a positive integer in run_config.yaml, got {run_length!r}"
+            "run_length must be a positive integer in run_config.yaml, got %r",
+            run_length,
         )
         sys.exit(1)
     if cfg["run_length_units"] not in ("hours", "days", "months", "years"):
@@ -403,12 +398,18 @@ def get_config():
 
     env_case_name = os.environ.get("CASE_NAME", Path.cwd().name)
     case_name = cfg["case_name"] or env_case_name
+
     skip_ensembles = cfg["skip_ensembles"]
+    run_ensembles = cfg["run_ensembles"]
 
     if not isinstance(skip_ensembles, list):
         skip_ensembles = [skip_ensembles] if skip_ensembles is not None else []
-    skip_ensembles = [int(m) for m in skip_ensembles]  # "2" and 2 name the same member
-
+    if not isinstance(run_ensembles, list):
+        run_ensembles = [run_ensembles] if run_ensembles is not None else []
+    if run_ensembles:
+        skip_ensembles += [
+            m for m in range(1, n_ensembles + 1) if m not in run_ensembles
+        ]
     # Paths are resolved from the case file so that unset keys take the default.
     paths = get_paths(user_cfg)
 
@@ -418,7 +419,7 @@ def get_config():
         or archive_root not in (archive_root / archive_subdir).resolve().parents
     ):
         logger.error(
-            f"archive_subdir {archive_subdir} must be a path below {archive_root}"
+            "archive_subdir %s must be a child of %s", archive_subdir, archive_root
         )
         sys.exit(1)
 
@@ -438,14 +439,13 @@ def get_config():
         "CASE_SKIP_ENSEMBLES": skip_ensembles,
         "CASE_RESUBMIT_INDEX": 0,
         "CASE_RESUBMIT_MAX": resubmit_max,
-        "CASE_ARCHIVE": archive_data,
         "CASE_ARCHIVE_SUBDIR": archive_subdir,
         "CASE_PREPROCESS_ONLY": preprocess_only,
         "CASE_NAME": case_name,
-        "NATIVE_PPREPRO_EXE": int(bool(ufs_bin_dir)),
+        "CASE_SHIELD_USE_CONTAINER": int(shield_use_container),
+        "CASE_PREPROCESS_USE_CONTAINER": int(preprocess_use_container),
         "PYUFS_PYTHON": pyufs_python,
         "CASE_MODULES": " ".join(str(m) for m in (cfg["modules"] or [])),
-        "CASE_SHIELD_EXE": shield_exe,
         **paths,
     }
 
@@ -474,11 +474,11 @@ def run(script: Path, proc_env: dict, cwd: Path) -> None:
         )
 
     except subprocess.SubprocessError as e:
-        logger.error(f"Job submission failed! {e}")
+        logger.error("Job submission failed: %s", e)
         sys.exit(1)
 
     if result.returncode != 0:
-        logger.error(f"Job submission failed with exit code {result.returncode}")
+        logger.error("Job submission failed with exit code %d", result.returncode)
         sys.exit(result.returncode)
 
 
@@ -499,7 +499,7 @@ def check_case_dirs(case_pwd: Path, case_root: Path, parent: str, name: str) -> 
         sys.exit(1)
 
 
-def log_file_path(logfile: str, member: str = None) -> Path:
+def log_file_path(logfile, member=None) -> Path:
     """Return the driver log path for ``logfile``.
 
     A trailing ``.log`` is removed and ``.log`` is added back, so ``run``,
@@ -556,13 +556,11 @@ def main():
         case_data_symlink = case_pwd / "run"
         case_log_file = log_file_path(logfile)
 
-        # Per-job values on top of the shared ones. TOTAL_WALLTIME_TIME is the
-        # wall time already used by earlier segments; it starts at 0. The
-        # process environment is inherited so sbatch finds its modules, user
-        # settings and PATH; every value is converted to str as os requires.
+        # Per-job values on top of the shared ones. The process environment is
+        # inherited so sbatch finds its modules, user settings and PATH; every
+        # value is converted to str as os requires.
         iter_env = {
             **env,
-            "TOTAL_WALLTIME_TIME": 0,
             "CASE_ENSEMBLE_ID": ensemble_id,
             "SLURM_JOB_NAME": slurm_job_name,
             "SLURM_OPEN_MODE": "truncate",
@@ -572,14 +570,14 @@ def main():
         }
         proc_env = {**os.environ, **{k: str(v) for k, v in iter_env.items()}}
         run(script, proc_env, case_pwd)
-        logger.info(f"Case {env['CASE_NAME']} submitted")
+        logger.info("Submitted case %s", env["CASE_NAME"])
 
     else:
         for i in jobs:
             ensemble_id = i + 1  # members are numbered from 1
 
             if ensemble_id in skipped_ensembles:
-                logger.info(f"Skipped ensemble: {ensemble_id}")
+                logger.info("Skipped ensemble member %d", ensemble_id)
                 continue
 
             # A leftover "run" link from a non-ensemble submission is removed.
@@ -594,7 +592,6 @@ def main():
 
             iter_env = {
                 **env,
-                "TOTAL_WALLTIME_TIME": 0,
                 "CASE_ENSEMBLE_ID": ensemble_id,
                 "SLURM_JOB_NAME": slurm_job_name,
                 "SLURM_OPEN_MODE": "truncate",
@@ -606,8 +603,8 @@ def main():
             proc_env = {**os.environ, **{k: str(v) for k, v in iter_env.items()}}
             run(script, proc_env, case_pwd)
 
-            logger.info(f"Submitted ensemble {ensemble_id}/{n_ensembles}")
-        logger.info(f"Case {env['CASE_NAME']} submitted")
+            logger.info("Submitted ensemble member %d/%d", ensemble_id, n_ensembles)
+        logger.info("Submitted case %s", env["CASE_NAME"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,4 @@
+# Copy to emcsfc_ice_blend.yaml in the submit directory; set run_global_cycle and
+# run_emcsfc_ice_blend: true, and leave global_cycle_ice_file unset.
+ims_ice_file: /data/ims/ims_ice.grib2
+five_min_ice_file: /data/mmab/seaice.5min.grib2

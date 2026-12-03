@@ -1,4 +1,5 @@
-"""Download the PAMIP SST and sea-ice files that the experiments of plugins/pamip/registry.yaml use.
+#!/usr/bin/env python3
+"""Download the PAMIP SST and sea-ice files that the experiments of core/plugins/pamip_registry.yaml use.
 
 Files are stored, with their original names, in <root>/external/PAMIP/<source_id>/<variable_id>/ where
 <root> is the fix_src directory of the case. Existing files are not downloaded again.
@@ -19,7 +20,9 @@ PROJECTS = (
     "input4MIPs",
     "input4mips",
 )  # the ESGF index spells some datasets in lower case
-REGISTRY = Path(__file__).resolve().parent.parent / "plugins" / "pamip" / "registry.yaml"
+REGISTRY = (
+    Path(__file__).resolve().parent.parent / "core" / "plugins" / "pamip_registry.yaml"
+)
 
 
 def download(era: str, target: str, source: str, variable: str) -> list[Path]:
@@ -119,7 +122,7 @@ def main(argv: list[str] | None = None) -> None:
             for path in paths:
                 output = directory / source / variable / path.name
                 print(f"{store(path, output).upper():10} {output}", flush=True)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             failures += 1
             print(f"ERROR {source}/{variable}: {exc}", file=sys.stderr, flush=True)
     if failures:

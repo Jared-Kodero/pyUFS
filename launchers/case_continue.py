@@ -26,9 +26,10 @@ Restart directory
 ``--restart-dir DIR`` starts a new case from the final restart of an archived
 one: ``DIR`` is a directory holding the unpacked ``restart.tar.gz``:
 ``RESTART/`` (``coupler.res`` and the other restart files) with ``state.yaml``
-and ``run_config.yaml`` beside it. The grid, orography and initial conditions are rebuilt
-from ``run_config.yaml``, which must keep the grid and start-time settings of
-the archived case (checked against ``DIR/state.yaml``). The
+and ``run_config.yaml`` beside it, plus the surface tool configs of the case. The grid,
+orography and initial conditions are rebuilt from ``run_config.yaml``, which must keep
+the grid and start-time settings of the archived case (not checked). A surface tool
+config in ``DIR`` is used unless the submission directory has its own. The
 segment is the one that starts at the model time of ``DIR/RESTART/coupler.res``, and
 raising ``resubmit`` in ``run_config.yaml`` extends the run. With
 ``--ensembles`` or ``--member`` the restart of member N is read from
@@ -59,8 +60,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from case_submit import SCRIPT_DIR, get_config, log_file_path, logger, run
-
-from fv3_yaml import open_yaml  # src/ is on sys.path once case_submit is imported
+from fv3_utils import open_yaml  # core/ is on sys.path once case_submit is imported
 
 
 class ContinueError(Exception):
@@ -126,14 +126,14 @@ def model_time(coupler: Path) -> datetime:
     return datetime(*map(int, coupler.read_text().splitlines()[2].split()[:6]))
 
 
-def find_segment(state_file: Path, coupler: Path, resubmit: int = None):
+def find_segment(state_file: Path, coupler: Path, resubmit: int | None = None):
     """Return ``(segment, model_time)`` of the segment starting at ``coupler``'s time.
 
     ``resubmit`` defaults to the value in ``state_file``.
     """
     try:
         state = open_yaml(state_file)
-    except ValueError as error:  # YamlError
+    except ValueError as error:  # bad YAML
         raise ContinueError(str(error)) from error
     resubmit = int(state["resubmit"]) if resubmit is None else resubmit
 
@@ -151,7 +151,7 @@ def find_segment(state_file: Path, coupler: Path, resubmit: int = None):
     return segment, current
 
 
-def job_names(env: dict, case_pwd: Path, member: int = None) -> dict:
+def job_names(env: dict, case_pwd: Path, member: int | None = None) -> dict:
     """Case name, case directory, job name, symlink, log file and ensemble id."""
     case_name = env["CASE_NAME"]
     job_name = f"{case_pwd.parent.name}.{case_pwd.name}"
@@ -189,7 +189,9 @@ def local_restart(case_dir: Path) -> tuple:
     return state_file, (restart if pending else case_dir / "INPUT") / "coupler.res"
 
 
-def archived_restart(case_dir: Path, restart_dir: Path, member: int = None) -> tuple:
+def archived_restart(
+    case_dir: Path, restart_dir: Path, member: int | None = None
+) -> tuple:
     """``(state_file, coupler)`` of an unpacked archived restart."""
     if (case_dir / "state.yaml").exists():
         raise ContinueError(
@@ -204,7 +206,10 @@ def archived_restart(case_dir: Path, restart_dir: Path, member: int = None) -> t
 
 
 def resume(
-    env: dict, case_pwd: Path, member: int = None, restart_dir: Path = None
+    env: dict,
+    case_pwd: Path,
+    member: int | None = None,
+    restart_dir: Path | None = None,
 ) -> None:
     """Submit the resumed segment of the single case or of member ``member``."""
     names = job_names(env, case_pwd, member)
@@ -226,7 +231,6 @@ def resume(
     iter_env = {
         **env,
         "CASE_NAME": names["case_name"],
-        "TOTAL_WALLTIME_TIME": 0,
         "CASE_ENSEMBLE_ID": names["ensemble_id"],
         "CASE_RESUBMIT_INDEX": segment,
         "CASE_CONTINUE_RUN": int(restart_dir is None),
@@ -239,7 +243,10 @@ def resume(
     proc_env = {**os.environ, **{k: str(v) for k, v in iter_env.items()}}
     run(Path(env["PYUFS_DIR"]) / "launchers" / "sbatch.sh", proc_env, case_pwd)
     logger.info(
-        f"Case {names['case_name']} resubmitted from segment {segment} ({current})"
+        "Resubmitted case %s from segment %d (%s)",
+        names["case_name"],
+        segment,
+        current,
     )
 
 
@@ -264,7 +271,7 @@ def select_members(args, env: dict, skipped: list) -> list:
     if args.member is not None:
         bad = sorted({m for m in args.member if not 1 <= m <= n_ensembles})
         if bad:
-            logger.error(f"Members {bad} are outside 1..{n_ensembles}.")
+            logger.error("Members %s are outside 1..%d", bad, n_ensembles)
             sys.exit(1)
         return sorted(set(args.member))
     return [m for m in range(1, n_ensembles + 1) if m not in skipped]
@@ -291,9 +298,9 @@ def main():
             resume(env, case_pwd, member, restart_dir)
             submitted += 1
         except ContinueSkip as exc:
-            logger.warning(f"Skipped {label}: {exc}")
+            logger.warning("Skipped %s: %s", label, exc)
         except ContinueError as exc:
-            logger.error(f"{label}: {exc}")
+            logger.error("%s: %s", label, exc)
             failed += 1
 
     if failed or not submitted:

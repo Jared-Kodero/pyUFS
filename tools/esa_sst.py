@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Build SHiELD SST, sea-ice and land-mask climatologies from the ESA SST CCI v3.0 climatology.
 
 Product: ESA SST CCI Climatology v3.0 (Embury et al., 2024, doi:10.1038/s41597-024-03147-w), the 1991-2020 daily
@@ -54,7 +55,7 @@ import xarray as xr
 from get_era5 import get_era5
 from scipy import ndimage
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
 import grib_io
 from latlon_to_fv3 import fill_nearest, ll_regrid
 
@@ -73,7 +74,8 @@ SHIELD = {
 }
 SST_RANGE, LAND_RANGE = (271.2, 313.0), (173.0, 353.0)  # sfcsub.F limits
 BUFFER, LAND_FLAG, LAKE_SHARE, FREEZING = 3, 1.57, 0.9, 273.15
-GRID_FROM_GDS = 255  # GRIB1 grid ID: grid defined by the message GDS, not a predefined NCEP grid
+# GRIB1 grid ID: grid defined by the message GDS, not a predefined NCEP grid
+GRID_FROM_GDS = 255
 GRID_KEYS = (
     "Ni",
     "Nj",

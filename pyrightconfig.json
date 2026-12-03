@@ -1,0 +1,8 @@
+{
+  "extraPaths": [
+    "core"
+  ],
+  "venvPath": "envs",
+  "venv": "pyufs",
+  "typeCheckingMode": "off"
+}

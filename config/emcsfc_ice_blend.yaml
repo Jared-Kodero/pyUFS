@@ -1,0 +1,4 @@
+# Default emcsfc_ice_blend settings, used when run_emcsfc_ice_blend is true. Keys
+# here define the full set a user config may override; null means "unset".
+ims_ice_file: null # IMS ice cover [GRIB1/2]; required.
+five_min_ice_file: null # MMAB 5-minute ice concentration [GRIB2]; required.

@@ -169,7 +169,8 @@ def main() -> None:
         if args.dest
         else link_parent_dir("fix", create=True)
     )
-    fix_raw = fix_dir.with_name(".fix_raw")  # raw download, next to fix/ and not in the repo
+    # raw download, next to fix/ and not in the repo
+    fix_raw = fix_dir.with_name(".fix_raw")
 
     fix_raw.mkdir(exist_ok=True)
     fix_dir.mkdir(parents=True, exist_ok=True)

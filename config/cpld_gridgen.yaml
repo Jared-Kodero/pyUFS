@@ -1,0 +1,4 @@
+# Default cpld_gridgen settings, used when run_cpld_gridgen is true. Keys here
+# define the full set a user config may override.
+cpld_gridgen_res: "100" # MOM6 grid: 500=5°, 100=1°, 050=0.5°, 025=0.25°.
+cpld_gridgen_postwgts: false # Also write rectilinear weights (requires NCO/ncremap).
