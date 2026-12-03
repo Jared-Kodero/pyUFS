@@ -5,10 +5,10 @@ import numpy as np
 import xarray as xr
 from metpy.units import units
 
-log = logging.getLogger("PLUGINS")
+log = logging.getLogger("REGRIDDER")
 
-# Each function is called as f(ds, state=state, variables=variables) by
-# plugins.derived.add_derived_variables and listed in `derive` at the end of this file. variables maps
+# Each function is called as f(ds, variables=variables) by add_derived_vars at the end
+# of this file, which fv3_regrid calls for every case and output stream. variables maps
 # the native diag_table field name to the output name the user gave it, for
 # example variables["t_plev"] == "t". It is filled when the diag_table is loaded
 # (fv3_diag_files.load_variables), so the functions read their inputs as
@@ -21,9 +21,7 @@ g = 9.80665
 R_earth_m = 6371000.0  # Earth radius [m]
 
 
-def calc_moisture_trans(
-    ds: xr.Dataset, *, variables: dict[str, str], **_
-) -> xr.Dataset:
+def calc_moisture_trans(ds: xr.Dataset, *, variables: dict[str, str]) -> xr.Dataset:
     required_vars = (
         variables["q_plev"],
         variables["u_plev"],
@@ -32,7 +30,8 @@ def calc_moisture_trans(
     )
     if not all(var in ds.data_vars for var in required_vars) or "plev" not in ds.dims:
         log.warning(
-            f"Missing variables {required_vars} or plev for moisture transport calculation. Skipping!"
+            "Skipping moisture transport: missing variables %s or plev",
+            required_vars,
         )
         return ds
 
@@ -117,13 +116,12 @@ def calc_moisture_trans(
     return ds
 
 
-def calc_bulk_richardson(
-    ds: xr.Dataset, *, variables: dict[str, str], **_
-) -> xr.Dataset:
+def calc_bulk_richardson(ds: xr.Dataset, *, variables: dict[str, str]) -> xr.Dataset:
     required_vars = (variables["cape"], variables["shear06"])
     if not all(var in ds.data_vars for var in required_vars):
         log.warning(
-            f"Missing variables {required_vars} for bulk Richardson number calculation. Skipping!"
+            "Skipping bulk Richardson number: missing variables %s",
+            required_vars,
         )
         return ds
 
@@ -139,11 +137,12 @@ def calc_bulk_richardson(
     return ds
 
 
-def calc_mse(ds: xr.Dataset, *, variables: dict[str, str], **_) -> xr.Dataset:
+def calc_mse(ds: xr.Dataset, *, variables: dict[str, str]) -> xr.Dataset:
     required_vars = (variables["t_plev"], variables["q_plev"], variables["h_plev"])
     if not all(var in ds.data_vars for var in required_vars):
         log.warning(
-            f"Missing variables {required_vars} for moist static energy calculation. Skipping!"
+            "Skipping moist static energy: missing variables %s",
+            required_vars,
         )
         return ds
 
@@ -165,12 +164,13 @@ def calc_mse(ds: xr.Dataset, *, variables: dict[str, str], **_) -> xr.Dataset:
 
 
 def calc_evaporative_fraction(
-    ds: xr.Dataset, *, variables: dict[str, str], **_
+    ds: xr.Dataset, *, variables: dict[str, str]
 ) -> xr.Dataset:
     required_vars = (variables["shtfl_ave"], variables["lhtfl_ave"])
     if not all(var in ds.data_vars for var in required_vars):
         log.warning(
-            f"Missing variables {required_vars} for evaporative fraction calculation. Skipping!"
+            "Skipping evaporative fraction: missing variables %s",
+            required_vars,
         )
         return ds
     epsilon = 1e-6
@@ -184,7 +184,7 @@ def calc_evaporative_fraction(
     return ds
 
 
-def calc_vpd2m(ds: xr.Dataset, *, variables: dict[str, str], **_) -> xr.Dataset:
+def calc_vpd2m(ds: xr.Dataset, *, variables: dict[str, str]) -> xr.Dataset:
     """Calculate 2 meter vapor pressure deficit using MetPy."""
     required_vars = (variables["t2m"], variables["dpt2m"])
     if not all(var in ds.data_vars for var in required_vars):
@@ -208,10 +208,11 @@ def calc_vpd2m(ds: xr.Dataset, *, variables: dict[str, str], **_) -> xr.Dataset:
     return ds
 
 
-derive = [
-    calc_moisture_trans,
-    calc_bulk_richardson,
-    calc_mse,
-    calc_vpd2m,
-    calc_evaporative_fraction,
-]
+def add_derived_vars(ds: xr.Dataset, variables: dict[str, str]) -> xr.Dataset:
+    """Add the derived variables whose inputs are in ds."""
+    ds = calc_moisture_trans(ds, variables=variables)
+    ds = calc_bulk_richardson(ds, variables=variables)
+    ds = calc_mse(ds, variables=variables)
+    ds = calc_vpd2m(ds, variables=variables)
+    ds = calc_evaporative_fraction(ds, variables=variables)
+    return ds

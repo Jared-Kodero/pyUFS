@@ -1,21 +1,66 @@
-"""PAMIP SST and sea-ice boundary conditions for SHiELD."""
+"""PAMIP experiments (Smith et al. 2019) and user SST, sea-ice and land-mask files that
+replace the SHiELD surface climatologies. Settings: Config."""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+import os
+import shutil
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
 import xarray as xr
-import yaml
+from fv3_utils import copy_path, ic_filename, open_yaml
+from grib_io import open_grib, save_grib
+from latlon_to_fv3 import fill_nearest, ll_regrid, load_grid, to_fv3_grid
 from scipy import ndimage
 
-from plugins.pamip.config import CONTROL, REGISTRY_FILE
+if TYPE_CHECKING:
+    from fv3_state import FV3State
 
 log = logging.getLogger("PLUGINS")
+
+REGISTRY_FILE = Path(__file__).resolve().parent / "pamip_registry.yaml"
+BASELINES = ("pamip", "shield", "external")
+FIELDS = ("both", "sst", "sic")
+PAMIP_EXPERIMENTS: dict[str, str] = {
+    "1.1": "pdSST-pdSIC",
+    "1.2": "piSST-piSIC",
+    "1.3": "piSST-pdSIC",
+    "1.4": "futSST-pdSIC",
+    "1.5": "pdSST-piArcSIC",
+    "1.6": "pdSST-futArcSIC",
+    "1.7": "pdSST-piAntSIC",
+    "1.8": "pdSST-futAntSIC",
+    "1.9": "pdSST-pdSICSIT",
+    "1.10": "pdSST-futArcSICSIT",
+    "2.1": "pa-pdSIC",
+    "2.2": "pa-piArcSIC",
+    "2.3": "pa-futArcSIC",
+    "2.4": "pa-piAntSIC",
+    "2.5": "pa-futAntSIC",
+    "3.1": "pdSST-futOkhotskSIC",
+    "3.2": "pdSST-futBKSeasSIC",
+    "4.1": "modelSST-pdSIC",
+    "4.2": "modelSST-futArcSIC",
+    "5.1": "amip-climSST",
+    "5.2": "amip-climSIC",
+    "6.1": "pa-pdSIC-ext",
+    "6.2": "pa-futArcSIC-ext",
+    "6.3": "pa-futAntSIC-ext",
+}
+
+CONTROL = "1.1"
+FORCING_VARYING = ("5.1", "5.2")
+SOM_RESTORE_DAYS = 90.0
+EXTERNAL_FILES = {
+    "external_sst": "fntsfc",
+    "external_sic": "fnaisc",
+    "external_mask": "fnmskh",
+}
 
 SST_FILE = "RTGSST.1982.2012.monthly.clim.grb"
 ICE_FILE = "CFSR.SEAICE.1982.2012.monthly.clim.grb"
@@ -48,28 +93,122 @@ T_MELT = 273.16
 ZORL_NEWICE = 1.0
 
 
+@dataclass
+class Config:
+    """The `pamip` section. The external_* files are GRIB files in the format of the
+    SHiELD climatologies they replace."""
+
+    experiment: str | None = None  # quoted text such as "1.6"
+    baseline: str | None = None  # pamip, shield or external
+    fields: str | None = None  # both, sst or sic
+    forcing_year: int = 2000
+    external_sst: str | None = None
+    external_sic: str | None = None
+    external_mask: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.experiment is not None and (
+            self.experiment not in PAMIP_EXPERIMENTS
+            or self.experiment not in open_yaml(REGISTRY_FILE)["experiments"]
+        ):
+            raise ValueError(
+                f"`experiment` must be one of {tuple(PAMIP_EXPERIMENTS)} with files in "
+                + f"{REGISTRY_FILE.name}, as quoted text. Got {self.experiment!r}"
+            )
+        if self.baseline is not None and self.baseline not in BASELINES:
+            raise ValueError(
+                f"`baseline` must be one of {BASELINES}. Got {self.baseline!r}"
+            )
+        if self.fields is not None and self.fields not in FIELDS:
+            raise ValueError(f"`fields` must be one of {FIELDS}. Got {self.fields!r}")
+        if self.baseline == "external":
+            missing = [key for key in EXTERNAL_FILES if not getattr(self, key)]
+            if missing:
+                raise ValueError(
+                    f"`baseline: external` requires all external files. Not set: {missing}"
+                )
+
+
+def stage_external_files(config: Any, *, state: Any) -> dict[str, dict]:
+    """Copy the external files to FIXED/external and point namsfc at the copies."""
+    namsfc = {}
+    for key, entry in EXTERNAL_FILES.items():
+        if not getattr(config, key):
+            continue
+        path = Path(os.path.expandvars(getattr(config, key))).expanduser()
+        destination = Path(state.fix) / "external" / path.name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.unlink(missing_ok=True)
+        shutil.copyfile(path.resolve(), destination)
+        namsfc[entry] = f"FIXED/external/{path.name}"
+    return {"namsfc": namsfc}
+
+
+def forcing_year(config: Any) -> int | None:
+    """Year of the fixed CO2 forcing, or None when CO2 follows the run years."""
+    if config.experiment is None or config.experiment in FORCING_VARYING:
+        return None
+    return config.forcing_year
+
+
+def experiment_settings(config: Any, *, state: Any) -> dict[str, dict]:
+    """Write the boundary files and return the namelist settings of the experiment."""
+    fields, files = write_boundary_files(config=config, state=state)
+    if state.restart_no == 0:
+        set_cold_start_surface(fields, state=state)
+
+    # Sea-ice mask and concentration follow the PAMIP FIXED climatologies at every
+    # surface cycle; fsicl covers points already classified as ice (non-open-ocean
+    # branch of the sfcsub merge). The SST is set by the slab ocean (som_mlm.F90) at
+    # open-water points, which restores it toward the SST climatology (restore_method 1)
+    # with time scale SOM_RESTORE_DAYS; with do_ocean the surface cycle no longer
+    # overwrites it, and ftsfs only acts on ts_clim_iano, which method 1 does not use.
+    # Beyond 60 degrees the slab needs maxlat and the quasi sea-ice albedo switched
+    # off (som_mlm.F90).
+    physics = {
+        "use_ext_sst": False,
+        "nstf_name": [0, 0, 1, 0, 5],
+        "do_ocean": True,
+        "disable_radiation_quasi_sea_ice": True,
+    }
+    year = forcing_year(config)
+    if year is not None:
+        # Fixed CO2 forcing, e.g. ictm = 20200 for the CO2 of year 2020
+        physics["ictm"] = year * 10
+    return {
+        "namsfc": {"faiss": 0, "fsics": 0, "fsicl": 0, **files},
+        "gfs_physics_nml": physics,
+        "ocean_nml": {
+            "ocean_option": "SOM",
+            "mld_option": "obs",
+            "mld_obs_ratio": 1.0,
+            "restore_method": 1,
+            "sst_restore_tscale": SOM_RESTORE_DAYS,
+            "start_lat": -90.0,
+            "end_lat": 90.0,
+            "maxlat": 90.0,
+        },
+    }
+
+
 def write_boundary_files(
     *,
-    config: dict,
+    config: Any,
     state: Any,
-    open_grib: Callable,
-    save_grib: Callable,
-    ll_regrid: Callable,
-    fill_nearest: Callable,
 ) -> tuple[xr.Dataset, dict[str, str]]:
     """Write SST and sea-ice climatologies of the PAMIP experiment to FIXED/PAMIP.
 
     Returns the fields and the namsfc entries pointing at the files."""
-    experiment = config["experiment"]
-    baseline = config["baseline"] or "pamip"
-    fields = config["fields"] or "both"
-    registry = yaml.safe_load(REGISTRY_FILE.read_text())["experiments"]
+    experiment = config.experiment
+    baseline = config.baseline or "pamip"
+    fields = config.fields or "both"
+    registry = open_yaml(REGISTRY_FILE)["experiments"]
     entry, control = registry[experiment], registry[CONTROL]
     family = entry["family"]
 
     if baseline == "external":
         base_files = {
-            kind: Path(state.fix) / "external" / Path(config[key]).name
+            kind: Path(state.fix) / "external" / Path(getattr(config, key)).name
             for kind, key in (
                 ("sst", "external_sst"),
                 ("sic", "external_sic"),
@@ -284,11 +423,6 @@ def set_cold_start_surface(
     fields: xr.Dataset,
     *,
     state: Any,
-    fill_nearest: Callable,
-    sfc_filename: Callable,
-    to_fv3_grid: Callable,
-    load_grid: Callable,
-    copy_path: Callable,
 ) -> None:
     """Set SST and sea ice of surface files to start date fields."""
     date = pd.Timestamp(state.init_datetime)
@@ -304,9 +438,10 @@ def set_cold_start_surface(
         else list(range(1, 7 + state.n_nests))
     )
     for tile in tiles:
-        filename = sfc_filename(tile)
+        filename = ic_filename("sfc", tile, state.gtype)
         path = Path(state.input) / filename
-        out = to_fv3_grid(now, load_grid(filename, tile), periodic=True)
+        grid_file = Path(state.ic_data) / "perts" / f"tile.{tile}.grid.nc"
+        out = to_fv3_grid(now, load_grid(path, grid_file), periodic=True)
         with xr.open_dataset(path, decode_cf=False, engine="netcdf4") as handle:
             ds = handle.load()
         slmsk = ds["slmsk"]
@@ -355,3 +490,13 @@ def set_cold_start_surface(
         if not backup.exists():
             copy_path(path, backup)
         ds.to_netcdf(path, engine="netcdf4")
+
+
+def main(config: Config, state: FV3State) -> dict[str, dict]:
+    """At the cold start, stage the external files and the experiment and return the
+    namelist settings. Restart segments keep the files and the namelist."""
+    settings = stage_external_files(config, state=state)
+    if config.experiment is not None:
+        for group, entries in experiment_settings(config, state=state).items():
+            settings.setdefault(group, {}).update(entries)
+    return settings

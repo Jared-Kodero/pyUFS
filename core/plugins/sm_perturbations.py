@@ -1,13 +1,20 @@
+"""Perturbations of the soil state in the surface files of the cold start and of the
+restart segments."""
+
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import xarray as xr
+from fv3_utils import copy_path, ic_filename, segment_hours
+from latlon_to_fv3 import load_grid, to_fv3_grid
 
-from plugins.pamip.boundary import Any
+if TYPE_CHECKING:
+    from fv3_state import FV3State
 
 log = logging.getLogger("PLUGINS")
 
@@ -19,6 +26,50 @@ SM_MAX = 0.99
 # Volumetric soil-moisture variables; stc (soil temperature, K) is not clipped
 # to these bounds.
 MOISTURE_VARS = ("smc", "slc")
+
+METHODS = ("std_shift", "mean_shift", "anom_shift", "constant_fill", "climo_mean")
+# The setting each method needs
+NEEDS = {
+    "std_shift": "n_sigma",
+    "mean_shift": "mean_scale",
+    "anom_shift": "anom_scale",
+    "constant_fill": "fill_value",
+}
+
+
+@dataclass
+class Config:
+    """The `sm_perturbations` section."""
+
+    target_var: str  # smc, slc or stc
+    soil_layers: int | list[int]
+    tiles: list[int]
+    method: str | list[str]  # one or more of METHODS, applied in order
+    mean_scale: float | None = None
+    anom_scale: float | None = None
+    n_sigma: float | None = None
+    fill_value: float | str | None = None  # a value or "mean"
+    use_climo: bool = False
+    climo_file: str | None = None
+    tau_hours: float = 24
+    do_hold: bool = False
+    do_nudge: bool = False
+    apply_on_restarts: str | int | list[int] | None = None  # "all", a segment or a list
+
+    def __post_init__(self) -> None:
+        if isinstance(self.method, str):
+            self.method = [self.method]
+        if isinstance(self.soil_layers, (int, float)):
+            self.soil_layers = [int(self.soil_layers)]
+        for method in self.method:
+            if method not in METHODS:
+                raise ValueError(f"`method` must be one of {METHODS}. Got `{method}`")
+            if method in NEEDS and getattr(self, NEEDS[method]) is None:
+                raise KeyError(
+                    f"If method includes '{method}', you must provide key '{NEEDS[method]}'"
+                )
+        if self.do_hold and self.do_nudge:
+            raise ValueError("only one of `do_hold` and `do_nudge` can be true")
 
 
 def _clip(v: str, da: xr.DataArray) -> xr.DataArray:
@@ -37,7 +88,7 @@ def _valid_mask(ds: xr.Dataset, v: str, z: int) -> xr.DataArray:
     return (layer >= SM_MIN) & (layer <= SM_MAX)
 
 
-def segment_start(restart_no: int, *, state, segment_hours) -> pd.Timestamp:
+def segment_start(restart_no: int, *, state) -> pd.Timestamp:
     """Start time of segment `restart_no` (0 is the cold start)."""
     hours = segment_hours(
         state.init_datetime, state.run_length, state.run_length_units, restart_no
@@ -45,7 +96,7 @@ def segment_start(restart_no: int, *, state, segment_hours) -> pd.Timestamp:
     return state.init_datetime + pd.Timedelta(hours=sum(hours))
 
 
-def load_climo(path: Path, data_var: str, *, state, segment_hours) -> xr.Dataset:
+def load_climo(path: Path, data_var: str, *, state) -> xr.Dataset:
     """Climatology of the calendar month in which the current segment starts.
 
     Points outside the valid soil-moisture range (ocean, missing) become NaN
@@ -54,7 +105,7 @@ def load_climo(path: Path, data_var: str, *, state, segment_hours) -> xr.Dataset
     if not path.exists():
         raise FileNotFoundError(f"Climatology file not found: {path}")
 
-    cdate = segment_start(state.restart_no, state=state, segment_hours=segment_hours)
+    cdate = segment_start(state.restart_no, state=state)
     ds = xr.open_dataset(path, engine="netcdf4")
 
     if data_var not in ds.data_vars:
@@ -75,12 +126,10 @@ def load_climo(path: Path, data_var: str, *, state, segment_hours) -> xr.Dataset
 
 def _write_layers(
     ds: xr.Dataset,
-    p: dict,
+    p: Any,
     in_path: Path,
     backup_path: Path,
     ice: xr.DataArray | None,
-    *,
-    copy_path,
 ) -> None:
     """Rebuild slc after an smc edit, then write the backup and the input.
 
@@ -89,13 +138,13 @@ def _write_layers(
     longer match them (FMS2 verifies a checksum only when the attribute is
     present).
     """
-    if ice is not None and p["target_var"] == "smc":
+    if ice is not None and p.target_var == "smc":
         smc_new = ds["smc"]
         slc_new = smc_new - ice
         slc_new = xr.where(slc_new < 0, 0, slc_new)
         slc_new = xr.where(slc_new > smc_new, smc_new, slc_new)
         ds["slc"] = slc_new
-    elif p["target_var"] == "slc" and "smc" in ds:
+    elif p.target_var == "slc" and "smc" in ds:
         # Liquid water cannot exceed the total soil moisture.
         ds["slc"] = xr.where(ds["slc"] > ds["smc"], ds["smc"], ds["slc"])
 
@@ -108,11 +157,9 @@ def _write_layers(
     copy_path(backup_path, in_path)
 
 
-def _open_input(
-    tile: int, backup_dir: Path, restart_no: int, *, state, sfc_filename, copy_path
-):
+def _open_input(tile: int, backup_dir: Path, restart_no: int, *, state):
     """Open a tile's surface input after saving an unmodified copy."""
-    filename = sfc_filename(tile)
+    filename = ic_filename("sfc", tile, state.gtype)
     in_path = Path(state.input) / filename
     backup_path = backup_dir / f"{filename.stem}.r{restart_no:03d}.perturbed.nc"
     orig_path = backup_dir / f"{filename.stem}.r{restart_no:03d}.original.nc"
@@ -128,9 +175,7 @@ def _open_input(
     return filename, in_path, backup_path, ds, ice
 
 
-def do_hold(
-    p: dict, backup_dir: Path, restart_no: int, *, state, sfc_filename, copy_path
-):
+def do_hold(p: Any, backup_dir: Path, restart_no: int, *, state):
     """Carry the perturbed target layers of the previous segment forward.
 
     Only target_var in soil_layers is replaced; every other surface field
@@ -140,18 +185,16 @@ def do_hold(
         return
 
     prev_restart = restart_no - 1
-    v = p["target_var"]
+    v = p.target_var
 
-    log.info(f"`do_hold` is set to true: using {v} from restart {prev_restart}")
+    log.info("do_hold is true: using %s from restart %d", v, prev_restart)
 
-    for tile in p["tiles"]:
+    for tile in p.tiles:
         filename, in_path, backup_path, ds, ice = _open_input(
             tile,
             backup_dir,
             restart_no,
             state=state,
-            sfc_filename=sfc_filename,
-            copy_path=copy_path,
         )
         prev_path = backup_dir / f"{filename.stem}.r{prev_restart:03d}.perturbed.nc"
         if not prev_path.exists():
@@ -160,7 +203,7 @@ def do_hold(
         with xr.open_dataset(prev_path, decode_cf=False, engine="netcdf4") as prev:
             prev = prev.load()
 
-        for z in p["soil_layers"]:
+        for z in p.soil_layers:
             if v not in ds.data_vars:
                 continue
             is_valid = _valid_mask(ds, v, z)
@@ -169,59 +212,58 @@ def do_hold(
             coord_val = ds.zaxis_1.values[z]
             ds[v].loc[{"zaxis_1": coord_val}] = xr.where(is_valid, held, layer)
 
-        _write_layers(ds, p, in_path, backup_path, ice, copy_path=copy_path)
+        _write_layers(ds, p, in_path, backup_path, ice)
 
 
 def do_nudge_soil_moisture(
-    p: dict,
+    p: Any,
     backup_dir: Path,
     restart_no: int,
     sm_clim_path: Path,
     *,
     state: Any,
-    segment_hours: Callable,
-    sfc_filename: Callable,
-    copy_path: Callable,
-    load_grid: Callable,
-    to_fv3_grid: Callable,
 ):
     """Relax target_var toward the previous segment or the climatology."""
-    tau_hours = p.get("tau_hours", 24)
+    tau_hours = p.tau_hours
     # Length of the segment that ended at this restart
     dt_hours = segment_hours(
         state.init_datetime, state.run_length, state.run_length_units, restart_no
     )[-1]
-    use_climo = p.get("use_climo", False)
-    climo_path = Path(p["climo_file"]) if p.get("climo_file") else sm_clim_path
-    v = p["target_var"]
+    use_climo = p.use_climo
+    climo_path = Path(p.climo_file) if p.climo_file else sm_clim_path
+    v = p.target_var
 
     alpha = dt_hours / tau_hours
     if alpha > 1.0:
         log.info(
-            f"dt_hours ({dt_hours}) >= tau_hours ({tau_hours}): alpha clipped to 1.0; nudge reduces to full replacement"
+            "dt_hours (%s) >= tau_hours (%s): clipping alpha to 1.0, so the nudge "
+            + "is a full replacement",
+            dt_hours,
+            tau_hours,
         )
     alpha = min(max(alpha, 0.0), 1.0)
 
-    for tile in p["tiles"]:
+    for tile in p.tiles:
         filename, in_path, backup_path, ds, ice = _open_input(
             tile,
             backup_dir,
             restart_no,
             state=state,
-            sfc_filename=sfc_filename,
-            copy_path=copy_path,
         )
-        grid = load_grid(filename, tile)
+        source = (
+            in_path if restart_no == 0 else Path(state.ic_data) / "INPUT" / filename
+        )
+        grid = load_grid(source, backup_dir / f"tile.{tile}.grid.nc")
 
         if use_climo:
-            log.info(f"Nudging {v} towards the climatological mean: {climo_path}")
-            ds_ref = load_climo(climo_path, v, state=state, segment_hours=segment_hours)
+            log.info("Nudging %s towards the climatological mean: %s", v, climo_path)
+            ds_ref = load_climo(climo_path, v, state=state)
             ds_ref = ds_ref.mean(dim="time", skipna=True)
             ds_ref = ds_ref.squeeze(drop=True)
             ds_ref = to_fv3_grid(ds_ref, grid)
             ds_ref = ds_ref.load()
         else:
-            log.info(f"Nudging {v} towards the state of the last restart")
+            log.info("Nudging %s towards the state of the last restart", v)
             ref_path = (
                 backup_dir / f"{filename.stem}.r{restart_no - 1:03d}.perturbed.nc"
             )
@@ -232,7 +274,7 @@ def do_nudge_soil_moisture(
             with xr.open_dataset(ref_path, decode_cf=False, engine="netcdf4") as ds_ref:
                 ds_ref = ds_ref.load()
 
-        for z in p["soil_layers"]:
+        for z in p.soil_layers:
             if v not in ds.data_vars:
                 continue
 
@@ -247,7 +289,7 @@ def do_nudge_soil_moisture(
 
         # Persist the nudged state so that a subsequent restart can use it as
         # its reference, then overwrite the live input.
-        _write_layers(ds, p, in_path, backup_path, ice, copy_path=copy_path)
+        _write_layers(ds, p, in_path, backup_path, ice)
 
 
 def std_shift(
@@ -264,12 +306,10 @@ def std_shift(
     pert_logs: list,
     *,
     state,
-    segment_hours,
-    to_fv3_grid,
 ) -> xr.DataArray:
 
     if climo_path is not None:
-        climo_ds = load_climo(climo_path, v, state=state, segment_hours=segment_hours)
+        climo_ds = load_climo(climo_path, v, state=state)
         climo_layer = climo_ds[v].isel(zaxis_1=z, drop=False)
         std = climo_layer.std(dim="time", skipna=True).load()
         std = to_fv3_grid(std, grid)
@@ -299,14 +339,12 @@ def climo_mean(
     pert_logs: list,
     *,
     state,
-    segment_hours,
-    to_fv3_grid,
 ) -> xr.DataArray:
 
     if climo_path is None:
         raise ValueError("`climo_file` must be provided when using `climo_mean` method")
 
-    climo_ds = load_climo(climo_path, v, state=state, segment_hours=segment_hours)
+    climo_ds = load_climo(climo_path, v, state=state)
     climo_layer = climo_ds[v].isel(zaxis_1=z, drop=False)
     climo = climo_layer.mean(dim="time", skipna=True).load()
     climo = to_fv3_grid(climo, grid)
@@ -401,26 +439,21 @@ def constant_fill(
 
 
 def adjust_soil_moisture(
-    p: dict,
+    p: Any,
     backup_dir: Path,
     methods,
     restart_no: int,
     sm_clim_path: Path,
     *,
-    state,
-    segment_hours,
-    sfc_filename,
-    copy_path,
-    load_grid,
-    to_fv3_grid,
+    state: FV3State,
 ):
     pert_logs = []
-    mean_scale = p.get("mean_scale")
-    anom_scale = p.get("anom_scale")
-    n_sigma = p.get("n_sigma")
-    use_climo = p.get("use_climo", False)
-    constant_value = p.get("fill_value", None)
-    climo_file = p.get("climo_file", None)
+    mean_scale = p.mean_scale
+    anom_scale = p.anom_scale
+    n_sigma = p.n_sigma
+    use_climo = p.use_climo
+    constant_value = p.fill_value
+    climo_file = p.climo_file
 
     perturbation_methods = {
         "std_shift": std_shift,
@@ -439,21 +472,23 @@ def adjust_soil_moisture(
             climo_path = Path(climo_file)
         else:
             climo_path = sm_clim_path
-        log.info(f"Using reference climatology: {climo_path}")
 
-    v = p["target_var"]
-    for tile in p["tiles"]:
+        state.plugins["sm_perturbations"]["climo_file"] = str(climo_path)
+
+    v = p.target_var
+    for tile in p.tiles:
         filename, in_path, backup_path, ds, ice = _open_input(
             tile,
             backup_dir,
             restart_no,
             state=state,
-            sfc_filename=sfc_filename,
-            copy_path=copy_path,
         )
-        grid = load_grid(filename, tile)
+        source = (
+            in_path if restart_no == 0 else Path(state.ic_data) / "INPUT" / filename
+        )
+        grid = load_grid(source, backup_dir / f"tile.{tile}.grid.nc")
 
-        for z in p["soil_layers"]:
+        for z in p.soil_layers:
             if v not in ds.data_vars:
                 continue
 
@@ -476,8 +511,6 @@ def adjust_soil_moisture(
                     constant_value,
                     pert_logs,
                     state=state,
-                    segment_hours=segment_hours,
-                    to_fv3_grid=to_fv3_grid,
                 )
 
             # Points without climatological data keep their value.
@@ -487,118 +520,40 @@ def adjust_soil_moisture(
             coord_val = ds.zaxis_1.values[z]
             ds[v].loc[{"zaxis_1": coord_val}] = new_layer
 
-        _write_layers(ds, p, in_path, backup_path, ice, copy_path=copy_path)
+        _write_layers(ds, p, in_path, backup_path, ice)
 
     for log_entry in dict.fromkeys(pert_logs):
         log.info(log_entry)
 
 
-def apply_sm_perturbations(
-    *, config, state, copy_path, segment_hours, load_grid, sfc_filename, to_fv3_grid
-):
-    """Apply soil moisture perturbations to the current input state according to the `sm_perturbations` section of the plugins file."""
-
-    perturbations = config
-    if not perturbations:
-        return
-
+def main(config: Config, state: FV3State) -> None:
+    """Apply soil moisture perturbations to the current input state according to the
+    `sm_perturbations` section of the plugins file."""
+    p = config
     sm_clim_path = Path(state.fix_src) / "external" / "ERA5" / "sm_monthly_1950_2025.nc"
 
     restart_no = state.restart_no
-    total_restarts = state.total_restarts
-    max_restart_index = total_restarts - 1
-
-    if not isinstance(perturbations, dict):
-        raise TypeError("`sm_perturbations` config must be a mapping")
-
-    p = perturbations
-
-    allowed = ("std_shift", "mean_shift", "anom_shift", "constant_fill", "climo_mean")
-    required = ("target_var", "soil_layers", "tiles", "method")
-    missing = [k for k in required if k not in p]
-    if missing:
-        raise KeyError(f"Missing perturbation keys: {missing}")
-
-    soft_keys = (
-        "mean_scale",
-        "anom_scale",
-        "n_sigma",
-        "tau_hours",
-        "use_climo",
-        "do_hold",
-        "do_nudge",
-        "climo_file",
-        "apply_on_restarts",
-        "fill_value",
-    )
-
-    for k in p:
-        if k not in required and k not in soft_keys:
-            raise ValueError(f"Unknown key in perturbation config: {k}")
-
-    methods = p.get("method")
-
-    if isinstance(methods, str):
-        check_methods = [methods]
-    else:
-        check_methods = methods
-
-    for m in check_methods:
-        if m not in allowed:
-            raise ValueError(f"`method` must be one of {allowed}. Got `{m}`")
-
-    # Conditional parameter checks
-
-    if "std_shift" in check_methods and "n_sigma" not in p:
-        raise KeyError("If method includes 'std_shift', you must provide key 'n_sigma'")
-
-    if "mean_shift" in check_methods and "mean_scale" not in p:
-        raise KeyError(
-            "If method includes 'mean_shift', you must provide key 'mean_scale'"
-        )
-
-    if "anom_shift" in check_methods and "anom_scale" not in p:
-        raise KeyError(
-            "If method includes 'anom_shift', you must provide key 'anom_scale'"
-        )
-    if "constant_fill" in check_methods and "fill_value" not in p:
-        raise KeyError(
-            "If method includes 'constant_fill', you must provide key 'fill_value'"
-        )
-
-    hold = p.get("do_hold", False)
-    do_nudge = p.get("do_nudge", False)
-
-    if hold and do_nudge:
-        raise ValueError("only one of `do_hold` and `do_nudge` can be true")
-
-    if isinstance(p["soil_layers"], (int, float)):
-        p["soil_layers"] = [int(p["soil_layers"])]
+    max_restart_index = state.total_restarts - 1
+    methods = p.method
+    hold = p.do_hold
+    do_nudge = p.do_nudge
 
     # Determine whether this perturbation applies to the current restart.
-    apply_on_restarts = p.get("apply_on_restarts", None)
+    apply_on_restarts = p.apply_on_restarts
 
     if apply_on_restarts is None:
-        log.warning("sm_perturbations has no apply_on_restarts; nothing is applied")
         return
     elif apply_on_restarts == "all":
         apply_on_restarts = list(range(restart_no, max_restart_index + 1))
     elif isinstance(apply_on_restarts, int):
         apply_on_restarts = [apply_on_restarts]
-    elif isinstance(apply_on_restarts, list):
-        apply_on_restarts = [int(r) for r in apply_on_restarts]
     else:
-        raise TypeError(
-            "`apply_on_restarts` be one of None, 'all', int, or list of ints"
-        )
+        apply_on_restarts = [int(r) for r in apply_on_restarts]
 
     if restart_no not in apply_on_restarts:
-        log.info(f"sm_perturbations skipped for restart {restart_no}")
         return
 
-    log.info(
-        f"sm_perturbations detected for restart {restart_no}; applying perturbations"
-    )
+    log.info("Applying soil moisture perturbations to restart %d", restart_no)
 
     backup_dir = Path(state.ic_data) / "perts"
     backup_dir.mkdir(parents=True, exist_ok=True)
@@ -611,11 +566,6 @@ def apply_sm_perturbations(
                 restart_no,
                 sm_clim_path,
                 state=state,
-                segment_hours=segment_hours,
-                sfc_filename=sfc_filename,
-                copy_path=copy_path,
-                load_grid=load_grid,
-                to_fv3_grid=to_fv3_grid,
             )
         elif hold:
             do_hold(
@@ -623,8 +573,6 @@ def apply_sm_perturbations(
                 backup_dir,
                 restart_no,
                 state=state,
-                sfc_filename=sfc_filename,
-                copy_path=copy_path,
             )
         else:
             adjust_soil_moisture(
@@ -634,11 +582,6 @@ def apply_sm_perturbations(
                 restart_no,
                 sm_clim_path,
                 state=state,
-                segment_hours=segment_hours,
-                sfc_filename=sfc_filename,
-                copy_path=copy_path,
-                load_grid=load_grid,
-                to_fv3_grid=to_fv3_grid,
             )
     else:
         adjust_soil_moisture(
@@ -648,11 +591,6 @@ def apply_sm_perturbations(
             restart_no,
             sm_clim_path,
             state=state,
-            segment_hours=segment_hours,
-            sfc_filename=sfc_filename,
-            copy_path=copy_path,
-            load_grid=load_grid,
-            to_fv3_grid=to_fv3_grid,
         )
 
-    log.info("Finished applying soil moisture perturbations")
+    log.info("Applied soil moisture perturbations")
