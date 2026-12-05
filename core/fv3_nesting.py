@@ -2,7 +2,6 @@ from pathlib import Path
 
 import numpy as np
 import xarray as xr
-from fv3_runtime import log
 from fv3_state import FV3State, save_fv3_state, state
 from fv3_utils import cres_to_deg, run_cmd
 
@@ -140,10 +139,7 @@ def gen_global_nest_parent(c_res: int, grid_dir: Path | None = None) -> Path:
         grid_dir = state.tmp / "make_grid"
         grid_dir.mkdir(parents=True, exist_ok=True)
 
-    result, msgs = run_cmd(cmd, cwd=grid_dir, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_hgrid failed for the global uniform grid: %s", msgs)
-        raise RuntimeError("Failed to generate global uniform grid")
+    run_cmd(cmd, cwd=grid_dir, stdout=log_file, stderr=log_file)
     return grid_dir
 
 

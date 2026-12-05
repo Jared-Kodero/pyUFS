@@ -81,10 +81,7 @@ def _run_single_sfc_climo(
     write_nml(config_dict, tmp_dir / "fort.41")
 
     cmd = [*get_launcher(n_cpus), f"{sfc_climo_gen}"]
-    result, msgs = run_cmd(cmd, cwd=tmp_dir, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("sfc_climo_gen failed: %s", msgs)
-        raise RuntimeError("Failed to generate sfc climatology")
+    run_cmd(cmd, cwd=tmp_dir, stdout=log_file, stderr=log_file)
 
     written_files = []
     for f in tmp_dir.glob("*.nc"):

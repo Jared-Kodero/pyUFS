@@ -123,7 +123,7 @@ def wget(url: str, output_path: Path, attempts: int = 5) -> bool:
     ]
 
     for attempt in range(attempts):
-        result, _ = run_cmd(cmd, warn_on_error=False)
+        result = run_cmd(cmd, check=False)
 
         if result == 0 and partial.exists() and partial.stat().st_size > 0:
             os.replace(partial, output_path)

@@ -24,10 +24,7 @@ def _mosaic_for_uniform_and_stretch(
         tiles,
     ]
 
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_solo_mosaic failed: %s", msgs)
-        raise RuntimeError("Failed to generate mosaic")
+    run_cmd(cmd, stdout=log_file, stderr=log_file)
 
 
 def _mosaic_for_i_nest(
@@ -51,10 +48,7 @@ def _mosaic_for_i_nest(
         f"C{c_res}_grid.tile{tile}.nc",
     ]
 
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_solo_mosaic failed for nest tile %s: %s", tile, msgs)
-        raise RuntimeError(f"Failed to generate mosaic for nest tile: [{tile}]")
+    run_cmd(cmd, desc={"tile": tile}, stdout=log_file, stderr=log_file)
 
 
 def _mosaic_for_nest(c_res: int, out_dir: Path, make_solo_mosaic: str, log_file: Path):
@@ -74,10 +68,7 @@ def _mosaic_for_nest(c_res: int, out_dir: Path, make_solo_mosaic: str, log_file:
         global_tiles,
     ]
 
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_solo_mosaic failed for the coarse global mosaic: %s", msgs)
-        raise RuntimeError("Failed to generate coarse mosaic for global tiles")
+    run_cmd(cmd, stdout=log_file, stderr=log_file)
 
     # 2. For all tiles
     n_tiles = 6 + state.n_nests
@@ -96,10 +87,7 @@ def _mosaic_for_nest(c_res: int, out_dir: Path, make_solo_mosaic: str, log_file:
         all_tiles,
     ]
 
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_solo_mosaic failed for the global and nest tiles: %s", msgs)
-        raise RuntimeError("Failed to generate mosaic for global and nest tiles")
+    run_cmd(cmd, stdout=log_file, stderr=log_file)
 
     nested_tiles = [i + 7 for i in range(state.n_nests)]
     nest_indices = [f"{i:02d}" for i in range(2, state.n_nests + 2)]
@@ -146,10 +134,7 @@ def _mosaic_for_regionalgfdl(
         f"C{new_res}_grid.tile7.nc",
     ]
 
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_solo_mosaic failed for the regional GFDL grid: %s", msgs)
-        raise RuntimeError("Failed to generate mosaic for regional GFDL grid")
+    run_cmd(cmd, stdout=log_file, stderr=log_file)
 
 
 def _mosaic_for_regionalesg(
@@ -172,10 +157,7 @@ def _mosaic_for_regionalesg(
         f"C{new_res}_grid.tile7.nc",
     ]
 
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_solo_mosaic failed for the regional ESG grid: %s", msgs)
-        raise RuntimeError("Failed to generate mosaic for regional ESG grid")
+    run_cmd(cmd, stdout=log_file, stderr=log_file)
 
 
 def run_make_mosaic(

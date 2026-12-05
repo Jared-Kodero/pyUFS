@@ -3,15 +3,14 @@ import os
 import platform
 import shutil
 import sys
-import traceback
 from pathlib import Path
-from types import TracebackType
 
 from fv3_paths import paths
 from fv3_state import state
 from fv3_update_fix import ensure_fix_file, missing_message
 from fv3_utils import (
     dump_yaml,
+    handle_errors,
     load_config,
     open_yaml,
     parse_resolution,
@@ -254,10 +253,6 @@ def require_fix_files(files: list[Path]) -> None:
 def exit_code(code: int = 0) -> None:
     """Write the exit code to a file in the case directory"""
     (paths["case_dir"] / "exit_code").write_text(str(code))
-
-
-def handle_errors(exc_type: type, value: BaseException, tb: TracebackType) -> None:
-    log.error("".join(traceback.format_exception(exc_type, value, tb)).rstrip())
 
 
 sys.excepthook = handle_errors

@@ -147,10 +147,7 @@ def run_global_cycle(
 
     log_file = state.logs / f"global_cycle_{label}.log"
     cmd = [*get_launcher(len(files)), str(state.ufs_bin_dir / "global_cycle")]
-    result, msgs = run_cmd(cmd, cwd=work_dir, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("global_cycle failed for %s: %s", label, msgs)
-        raise RuntimeError(f"global_cycle failed for {label} (see {log_file})")
+    run_cmd(cmd, desc={"label": label}, cwd=work_dir, stdout=log_file, stderr=log_file)
 
     for n, (sfc, _grid, _orog) in enumerate(files, start=1):
         tmp = sfc.with_name(f".{sfc.name}.cycled")

@@ -143,11 +143,10 @@ def validate_yaml(data, path: Path):
                 message += f" Did you mean {suggestions[0]!r}?"
 
             logger.error(message)
-            logger.error("Please check the configuration file: %s", path)
-            logger.error(
+            logger.error("Please check the configuration file:\n\t -> %s", path)
+            print(
                 "For a full list of keys and a description of each key, refer to "
-                + "the default configuration file: %s",
-                DEFAULT_CFG_PATH,
+                + f"the default configuration file:\n ->{DEFAULT_CFG_PATH}",
             )
             sys.exit(1)
 
