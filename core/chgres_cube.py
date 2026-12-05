@@ -349,10 +349,10 @@ def run_chgres_cube() -> None:
     specs = build_run_specs()
 
     if state.preprocess_use_container:
-        n_cpus = min(60, (len(os.sched_getaffinity(0)) // 6) * 6)
-
+        cpus = len(os.sched_getaffinity(0))
     else:
-        n_cpus = (state.n_cpus // 6) * 6
+        cpus = state.n_cpus
+    n_cpus = min(60, (cpus // 6) * 6)
 
     log.info("Running chgres_cube to generate initial conditions")
 

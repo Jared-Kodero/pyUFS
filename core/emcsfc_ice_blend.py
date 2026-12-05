@@ -18,9 +18,30 @@ from fv3_runtime import fix_file, log
 from fv3_state import state
 from fv3_utils import find_tool, open_yaml
 
-GRID173 = (
-    "0 0 0 0 0 0 0 0 4320 2160 0 0 89958000 42000 48 -89958000 359958000 83000 83000 0"
-)
+GRID173 = {
+    "grid_template_number": 0,
+    "shape_of_earth": 0,
+    "radius_scale_factor": 0,
+    "radius_scaled_value": 0,
+    "major_axis_scale_factor": 0,
+    "major_axis_scaled_value": 0,
+    "minor_axis_scale_factor": 0,
+    "minor_axis_scaled_value": 0,
+    "ni": 4320,
+    "nj": 2160,
+    "basic_angle": 0,
+    "basic_angle_subdivisions": 0,
+    "la1": 89958000,
+    "lo1": 42000,
+    "resolution_flags": 48,
+    "la2": -89958000,
+    "lo2": 359958000,
+    "di": 83000,
+    "dj": 83000,
+    "scanning_mode": 0,
+}
+
+
 BLENDED = "seaice.5min.blend.grb"
 
 
@@ -41,7 +62,7 @@ def run_ice_blend(work_dir: Path) -> Path:
     work_dir.mkdir(parents=True)
     log_file = state.logs / "emcsfc_ice_blend.log"
 
-    def step(cmd: list[str], env: dict | None = None) -> None:
+    def run(cmd: list[str], env: dict | None = None) -> None:
         with open(log_file, "a") as out:
             rc = subprocess.run(
                 cmd, cwd=work_dir, env=env, stdout=out, stderr=out, check=False
@@ -58,17 +79,17 @@ def run_ice_blend(work_dir: Path) -> Path:
         check=False,
     )
     if "grib1 message" in sec0.stdout + sec0.stderr:
-        step([tools["cnvgrib"], "-g12", "-p40", str(ims), "ims.grib2"])
+        run([tools["cnvgrib"], "-g12", "-p40", str(ims), "ims.grib2"])
     else:
         shutil.copyfile(ims, work_dir / "ims.grib2")
-    step([tools["wgrib2"], "ims.grib2", "-match", "ICEC", "-grib", "ims.icec.grib2"])
-    step(
+    run([tools["wgrib2"], "ims.grib2", "-match", "ICEC", "-grib", "ims.icec.grib2"])
+    run(
         [
             tools["copygb2"],
             "-x",
             f"-i{config['ice_blend_interp_option']}",
             "-g",
-            GRID173,
+            " ".join(map(str, GRID173.values())),
             "ims.icec.grib2",
             "ims.icec.5min.grib2",
         ]
@@ -85,9 +106,9 @@ def run_ice_blend(work_dir: Path) -> Path:
         "FORT15": "five_min.grib2",
         "FORT51": BLENDED,
     }
-    step([str(state.ufs_bin_dir / "emcsfc_ice_blend")], env=env)
+    run([str(state.ufs_bin_dir / "emcsfc_ice_blend")], env=env)
 
-    step(
+    run(
         [
             tools["wgrib2"],
             "-set_int",
@@ -99,9 +120,9 @@ def run_ice_blend(work_dir: Path) -> Path:
             f"{BLENDED}.corner",
         ]
     )
-    step([tools["cnvgrib"], "-g21", f"{BLENDED}.corner", f"{BLENDED}.bitmap"])
+    run([tools["cnvgrib"], "-g21", f"{BLENDED}.corner", f"{BLENDED}.bitmap"])
     (work_dir / BLENDED).unlink()
-    step([tools["copygb"], "-M", "#1.57", "-x", f"{BLENDED}.bitmap", BLENDED])
+    run([tools["copygb"], "-M", "#1.57", "-x", f"{BLENDED}.bitmap", BLENDED])
     for suffix in (".corner", ".bitmap"):
         (work_dir / f"{BLENDED}{suffix}").unlink(missing_ok=True)
 

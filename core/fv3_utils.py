@@ -14,10 +14,12 @@ import shutil
 import subprocess
 import sys
 import time
+import traceback
 from collections import namedtuple
 from collections.abc import Mapping
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from types import TracebackType
 from typing import IO, TYPE_CHECKING, Any
 
 import yaml
@@ -27,6 +29,40 @@ if TYPE_CHECKING:
 
 
 log = logging.getLogger("PREPROCESS")
+
+
+# Error handling
+
+
+def handle_errors(exc_type: type, value: BaseException, tb: TracebackType) -> None:
+    """Log where in pyUFS an exception arose, then print every stack frame."""
+    log = logging.getLogger("ERROR.HANDLER")
+    core_dir = Path(__file__).resolve().parent
+
+    frames = traceback.extract_tb(tb)
+    user_frames = [
+        f
+        for f in frames
+        if Path(f.filename).resolve().is_relative_to(core_dir)
+        and f.filename.endswith(".py")
+    ]
+
+    if not user_frames:
+        log.error("%s: %s", exc_type.__qualname__, value)
+        return
+
+    frame = user_frames[-1]
+    log.warning(
+        "An error has been detected in file: %s,  line no: %s",
+        Path(frame.filename).name,
+        frame.lineno,
+    )
+    log.error("%s: %s", exc_type.__qualname__, value)
+
+    print("\nTraceback")
+    for f in frames:
+        print(f)
+    sys.stdout.flush()
 
 
 # External commands
