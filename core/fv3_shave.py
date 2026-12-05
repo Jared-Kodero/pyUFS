@@ -1,6 +1,5 @@
 from pathlib import Path
 
-from fv3_runtime import log
 from fv3_state import state
 from fv3_utils import copy_path, run_cmd
 
@@ -37,12 +36,14 @@ def run_single_shave(
 
     for control in (in_orog_txt, in_grid_txt):
         with open(control, "r") as fin:
-            result, msgs = run_cmd(
-                cmd, stdin=fin, cwd=tmp_dir, stdout=log_file, stderr=log_file
+            run_cmd(
+                cmd,
+                desc={"control": control.name},
+                stdin=fin,
+                cwd=tmp_dir,
+                stdout=log_file,
+                stderr=log_file,
             )
-        if result != 0:
-            log.error("shave failed for %s: %s", control.name, msgs)
-            raise RuntimeError(f"shave failed for {control.name}")
 
     # Copy outputs to final filenames
     out_orog_final = tmp_ic_dir / f"C{c_res}_oro_data.tile{tile}.{halo_tag}.nc"

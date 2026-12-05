@@ -125,10 +125,9 @@ def run_emcsfc_snow(work_dir: Path) -> Path:
 
     log_file = state.logs / "emcsfc_snow2mdl.log"
     exe = str(state.ufs_bin_dir / "emcsfc_snow2mdl")
-    result, msgs = run_cmd([exe], cwd=work_dir, stdout=log_file, stderr=log_file)
+    run_cmd([exe], cwd=work_dir, stdout=log_file, stderr=log_file)
     out = work_dir / OUTPUT
-    if result != 0 or not out.exists():
-        log.error("emcsfc_snow2mdl failed: %s", msgs)
+    if not out.exists():
         raise RuntimeError(f"emcsfc_snow2mdl failed (see {log_file})")
     log.info("Generated snow analysis with emcsfc_snow2mdl: %s", out)
     return out

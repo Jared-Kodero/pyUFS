@@ -39,12 +39,7 @@ def _run_lakefrac(
         cmd += ["GLDBV2", "GLDBV2", f"{lake_cutoff}", "0"]
     else:
         cmd.append(f"{lake_cutoff}")
-    result, msgs = run_cmd(cmd, cwd=workdir, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("lakefrac failed for tile %s: %s", tile, msgs)
-        raise RuntimeError(
-            f"Failed to add lake fraction to orography for tile: [{tile}]"
-        )
+    run_cmd(cmd, desc={"tile": tile}, cwd=workdir, stdout=log_file, stderr=log_file)
     _require_var(workdir / f"oro.C{c_res}.tile{tile}.nc", "lake_frac", "lakefrac")
 
 
@@ -116,10 +111,7 @@ def run_add_lakefrac(
 
     log_file = state.logs / "add_lakefrac_inland.log"
     cmd = [str(Path(exec_dir) / "inland"), str(c_res), "0.99", "7", mode]
-    result, msgs = run_cmd(cmd, cwd=workdir, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("inland failed: %s", msgs)
-        raise RuntimeError("Failed to generate the inland mask")
+    run_cmd(cmd, cwd=workdir, stdout=log_file, stderr=log_file)
     for tile in tiles:
         _require_var(workdir / f"oro.C{c_res}.tile{tile}.nc", "inland", "inland")
 

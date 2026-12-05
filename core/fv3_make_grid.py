@@ -117,18 +117,13 @@ def make_nested_grid(
             cmd = _hgrid_nests_cmd(
                 make_hgrid, nlon, c_res, stretch_factor, parents[:i], refine_ratio, halo
             )
-            result, msgs = run_cmd(
-                cmd, cwd=parent_dir, stdout=log_file, stderr=log_file
+            run_cmd(
+                cmd,
+                desc={"nest": i + 2},
+                cwd=parent_dir,
+                stdout=log_file,
+                stderr=log_file,
             )
-            if result != 0:
-                log.error(
-                    "make_hgrid failed for the parent grid of nest %02d: %s",
-                    i + 2,
-                    msgs,
-                )
-                raise RuntimeError(
-                    f"Failed to generate the parent grid of nest {i + 2:02d}"
-                )
         get_nest_indices(
             c_res=c_res, tile_idx=i, grid_dir=parent_dir, parent_tile=parent
         )
@@ -138,10 +133,7 @@ def make_nested_grid(
     cmd = _hgrid_nests_cmd(
         make_hgrid, nlon, c_res, stretch_factor, parents, refine_ratio, halo
     )
-    result, msgs = run_cmd(cmd, cwd=final, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_hgrid failed for the nested grids: %s", msgs)
-        raise RuntimeError("Failed to generate the nested grids")
+    run_cmd(cmd, cwd=final, stdout=log_file, stderr=log_file)
 
     for f in out_dir.glob(f"C{c_res}_grid.tile*.nc"):
         f.unlink()
@@ -184,10 +176,7 @@ def make_uniform_grid(make_hgrid: str, nlon: int, c_res: int):
     ]
 
     log.info("Generating uniform grid: C%s", c_res)
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_hgrid failed for the uniform grid: %s", msgs)
-        raise RuntimeError("Failed to generate uniform grid")
+    run_cmd(cmd, stdout=log_file, stderr=log_file)
 
 
 def make_stretched_grid(
@@ -221,10 +210,7 @@ def make_stretched_grid(
         "--great_circle_algorithm",
     ]
 
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_hgrid failed for the stretched grid: %s", msgs)
-        raise RuntimeError("Failed to generate stretched grid")
+    run_cmd(cmd, stdout=log_file, stderr=log_file)
 
 
 def make_regional_gfdl_grid(
@@ -280,19 +266,13 @@ def make_regional_gfdl_grid(
         "--great_circle_algorithm",
     ]
 
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("make_hgrid failed for the regional GFDL grid: %s", msgs)
-        raise RuntimeError("Failed to generate regional GFDL grid")
+    run_cmd(cmd, stdout=log_file, stderr=log_file)
 
     grid_file = out_dir / f"C{c_res}_grid.tile7.nc"
 
     cmd = [f"{global_equiv_resol}", f"{grid_file}"]
 
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("global_equiv_resol failed: %s", msgs)
-        raise RuntimeError("Failed to run global equiv resol")
+    run_cmd(cmd, stdout=log_file, stderr=log_file)
 
 
 def make_regional_esg_grid(
@@ -331,17 +311,11 @@ def make_regional_esg_grid(
     }
     write_nml(regional_grid_nml, nml_file)
 
-    result, msgs = run_cmd([regional_esg_grid])
-    if result != 0:
-        log.error("regional_esg_grid failed: %s", msgs)
-        raise RuntimeError("Failed to generate regional ESG grid")
+    run_cmd([regional_esg_grid])
 
     grid_file = out_dir / "regional_grid.nc"
     cmd = [f"{global_equiv_resol}", f"{grid_file}"]
-    result, msgs = run_cmd(cmd, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("global_equiv_resol failed: %s", msgs)
-        raise RuntimeError("Failed to run global equiv resol")
+    run_cmd(cmd, stdout=log_file, stderr=log_file)
 
 
 def run_make_grid(

@@ -76,10 +76,9 @@ def _gridgen(res: str, out_dir: Path, fv3_dir: Path, atmres: str, config: dict) 
                 "-G",
                 f"latlon={latlon}#lon_typ=grn_ctr#lat_typ=cap",
             ]
-            result, msgs = run_cmd(cmd, cwd=out_dir, stdout=log_file, stderr=log_file)
-            if result != 0:
-                log.error("ncremap failed for rect.%s: %s", rect, msgs)
-                raise RuntimeError(f"ncremap failed for rect.{rect} (see {log_file})")
+            run_cmd(
+                cmd, desc={"rect": rect}, cwd=out_dir, stdout=log_file, stderr=log_file
+            )
 
     # Directory names are character(256) and joined with file names in the
     # program (charstrings.F90, gen_fixgrid.F90), so short links in out_dir,
@@ -108,15 +107,16 @@ def _gridgen(res: str, out_dir: Path, fv3_dir: Path, atmres: str, config: dict) 
     write_nml(nml, out_dir / "grid.nml")
 
     cmd = [*get_launcher(1), str(state.ufs_bin_dir / "cpld_gridgen")]
-    result, msgs = run_cmd(cmd, cwd=out_dir, stdout=log_file, stderr=log_file)
+    try:
+        run_cmd(cmd, desc={"res": res}, cwd=out_dir, stdout=log_file, stderr=log_file)
+    finally:
+        for name in links:
+            (out_dir / name).unlink()
     # The program ends with a plain stop (exit 0) on some errors, so its
     # outputs are checked as well.
-    for name in links:
-        (out_dir / name).unlink()
     scrip = out_dir / f"Ct.mx{res}_SCRIP_land.nc"
     cice = out_dir / f"grid_cice_NEMS_mx{res}.nc"
-    if result != 0 or not scrip.exists() or not cice.exists():
-        log.error("cpld_gridgen failed for mx%s: %s", res, msgs)
+    if not scrip.exists() or not cice.exists():
         raise RuntimeError(f"cpld_gridgen failed for mx{res} (see {log_file})")
 
     mesh = out_dir / f"mesh.mx{res}.nc"
@@ -127,10 +127,7 @@ def _gridgen(res: str, out_dir: Path, fv3_dir: Path, atmres: str, config: dict) 
         str(mesh),
         "0",
     ]
-    result, msgs = run_cmd(cmd, cwd=out_dir, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("ESMF_Scrip2Unstruct failed for mx%s: %s", res, msgs)
-        raise RuntimeError(f"ESMF_Scrip2Unstruct failed for mx{res} (see {log_file})")
+    run_cmd(cmd, desc={"res": res}, cwd=out_dir, stdout=log_file, stderr=log_file)
 
     # ncks -O -v kmt
     with xr.open_dataset(cice) as ds:

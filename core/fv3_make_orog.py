@@ -85,11 +85,9 @@ def _run_make_orog(
         with open("INPS", "r") as fin:
             cmd = [*get_launcher(1, serial=True), f"{orog}"]
 
-            result, msgs = run_cmd(cmd, stdin=fin, stdout=log_file, stderr=log_file)
-
-        if result != 0:
-            log.error("orog failed for tile %s: %s", tile, msgs)
-            raise RuntimeError(f"Failed to generate orography for tile: [{tile}]")
+            run_cmd(
+                cmd, desc={"tile": tile}, stdin=fin, stdout=log_file, stderr=log_file
+            )
 
         # Output file
         if is_latlon:

@@ -67,11 +67,9 @@ def _run_make_orog_gsl(
 
         with open("grid_info.dat", "r") as fin:
             cmd = [*get_launcher(1, serial=True), f"{orog_gsl}"]
-            result, msgs = run_cmd(cmd, stdin=fin, stdout=log_file, stderr=log_file)
-
-        if result != 0:
-            log.error("orog_gsl failed for tile %s: %s", tile, msgs)
-            raise RuntimeError(f"Failed to run orog_gsl for tile: [{tile}]")
+            run_cmd(
+                cmd, desc={"tile": tile}, stdin=fin, stdout=log_file, stderr=log_file
+            )
 
         # Move outputs
         for nc in workdir.glob("C*oro_data_*.nc"):

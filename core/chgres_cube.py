@@ -318,10 +318,13 @@ def run_chgres(domain: str, source_mosaic: Path, cfg: Config, n_cpus: int) -> Pa
     write_nml({"config": config}, tmp_dir / "fort.41")
 
     cmd = [*get_launcher(n_cpus), str(state.ufs_bin_dir / "chgres_cube")]
-    result, msgs = run_cmd(cmd, cwd=tmp_dir, stdout=log_file, stderr=log_file)
-    if result != 0:
-        log.error("chgres_cube failed for %s: %s", domain, msgs)
-        raise RuntimeError(f"chgres_cube failed: {model}, {domain}, {converts}")
+    run_cmd(
+        cmd,
+        desc={"model": model, "domain": domain, "converts": converts},
+        cwd=tmp_dir,
+        stdout=log_file,
+        stderr=log_file,
+    )
 
     return tmp_dir
 

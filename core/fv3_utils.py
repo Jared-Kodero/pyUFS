@@ -35,34 +35,26 @@ log = logging.getLogger("PREPROCESS")
 
 
 def handle_errors(exc_type: type, value: BaseException, tb: TracebackType) -> None:
-    """Log where in pyUFS an exception arose, then print every stack frame."""
-    log = logging.getLogger("ERROR.HANDLER")
+    """Print an exception and its causes, listing only pyUFS frames."""
     core_dir = Path(__file__).resolve().parent
+    exc, prefix = value, ""
 
-    frames = traceback.extract_tb(tb)
-    user_frames = [
-        f
-        for f in frames
-        if Path(f.filename).resolve().is_relative_to(core_dir)
-        and f.filename.endswith(".py")
-    ]
+    while exc:
+        frames = [
+            f
+            for f in traceback.extract_tb(exc.__traceback__)
+            if Path(f.filename).resolve().is_relative_to(core_dir)
+        ]
+        print(f"{prefix}{type(exc).__name__}: {exc}")
+        for note in getattr(exc, "__notes__", []):
+            print(note)
+        print("\nTraceback")
+        for f in frames:
+            print(f)
+        sys.stdout.flush()
 
-    if not user_frames:
-        log.error("%s: %s", exc_type.__qualname__, value)
-        return
-
-    frame = user_frames[-1]
-    log.warning(
-        "An error has been detected in file: %s,  line no: %s",
-        Path(frame.filename).name,
-        frame.lineno,
-    )
-    log.error("%s: %s", exc_type.__qualname__, value)
-
-    print("\nTraceback")
-    for f in frames:
-        print(f)
-    sys.stdout.flush()
+        context = None if exc.__suppress_context__ else exc.__context__
+        exc, prefix = exc.__cause__ or context, "Caused by "
 
 
 # External commands
@@ -115,20 +107,15 @@ def redirect_streams(
 def run_cmd(
     cmd: list[str],
     *,
+    desc: dict | None = None,
+    check: bool = True,
     stdin: IO[str] | None = None,
     cwd: Path | None = None,
     env: dict | None = None,
     stdout: Path | None = None,
     stderr: Path | None = None,
-    msgs: str | None = None,
-    warn_on_error: bool = True,
-) -> tuple[int, str]:
-
-    log_path = stdout or stderr
-
-    if not msgs:
-        msgs = f"See full log at {log_path}" if log_path else ""
-
+) -> int:
+    """Run an external command and return its exit code; with ``check``, raise on failure."""
     try:
         with redirect_streams(stdout, stderr) as (_stdout, _stderr):
             result = subprocess.run(
@@ -142,17 +129,16 @@ def run_cmd(
                 stderr=_stderr,
             )
 
-        return result.returncode, ""
+        return result.returncode
 
-    except subprocess.CalledProcessError as exc:
-        if warn_on_error:
-            log.warning("Command failed: %s", " ".join(map(str, cmd)))
-
-        return exc.returncode, f"{type(exc).__name__}: {exc}\n{msgs}"
-
-    except OSError as exc:  # executable missing or not runnable
-        log.warning("Could not run command: %s", " ".join(map(str, cmd)))
-        return 1, f"{type(exc).__name__}: {exc}\n{msgs}"
+    except (subprocess.CalledProcessError, OSError) as exc:
+        if not check:
+            return getattr(exc, "returncode", 1)
+        if desc:
+            exc.add_note(f"Command for {desc}")
+        if log_path := stdout or stderr:
+            exc.add_note(f"See full log at {log_path}")
+        raise
 
 
 def ufs_utils_version(ufs_bin_dir: object) -> str:
@@ -191,7 +177,6 @@ def move_path(src: str | Path, dest: str | Path):
         remove_path(dest)
         shutil.move(src, dest)
     except OSError as exc:
-        log.error("%s: %s", type(exc).__name__, exc)
         raise RuntimeError(f"Failed to move file: {src} to {dest}") from exc
     log.debug("renamed %s -> %s", src, dest)
 
@@ -230,7 +215,6 @@ def copy_path(src: str | Path, dest: str | Path):
         else:
             copy_rf(src, dest)
     except OSError as exc:
-        log.error("%s: %s", type(exc).__name__, exc)
         raise RuntimeError(f"Failed to copy file: {src} to {dest}") from exc
     log.debug("copied %s -> %s", src, dest)
 
