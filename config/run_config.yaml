@@ -1,5 +1,5 @@
 # Defaults and valid keys; a case run_config.yaml overrides them and unknown keys are rejected.
-include: null # Additional run configuration files to include; can be a string or a list of strings.
+include: [/oscar/data/deeps/shared/gfdl_shield/pyUFS/config/site/oscar.yaml] # Additional run configuration files to include; can be a string or a list of strings. Change this to your site file if different.
 
 # 0. Job environment
 # Paths expand variables such as $USER and $HOME. Site keys are null here: include a site file

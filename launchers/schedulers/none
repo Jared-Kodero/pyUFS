@@ -13,7 +13,6 @@
 # Ensemble members, and the next segment of a case, start as soon as they are
 # submitted, so run members one at a time (run_ensembles) when the machine is small.
 
-EXIT_CODE=0
 if (( CASE_NNODES > 1 )); then
     echo "Case.Submit - ERROR - scheduler none runs on one machine: set n_nodes: 1 (got $CASE_NNODES)" >&2
     EXIT_CODE=1
@@ -22,14 +21,16 @@ else
     # is inherited, as with -V or ALL.
     setsid "$PYUFS_DIR/launchers/case_run.sh" >/dev/null 2>&1 &
     JOB_ID=$!
+    EXIT_CODE=0
 fi
+
 export EXIT_CODE
 export JOB_ID
 
-if (( EXIT_CODE != 0 )); then
-    # works whether this file is sourced (case_run.sh) or executed (case_submit.py)
-    if (return 0 2>/dev/null); then
-        return "$EXIT_CODE"
+if [[ "$EXIT_CODE" -ne 0 ]]; then
+    if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+        return "$EXIT_CODE"   # sourced (case_run.sh)
+    else
+        exit "$EXIT_CODE"     # executed (case_submit.py)
     fi
-    exit "$EXIT_CODE"
 fi
