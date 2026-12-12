@@ -6,9 +6,9 @@ from pathlib import Path
 
 import fv3_plugins
 from fv3_diag_files import update_table_files
+from fv3_dirs import configure_directories
 from fv3_fixed_files import update_fixed_files
 from fv3_namelists import restart_config
-from fv3_paths import configure_directories
 from fv3_regional_bc import link_bc_to_input
 from fv3_runscripts import gen_shield_run_sh
 from fv3_state import (
@@ -31,29 +31,23 @@ from fv3_utils import (
 def _load_restart_state() -> None:
     require_minimum_cpus()
 
-    runtime_env = runtime_env_vars()
-    restart_index = int(runtime_env["resubmit_idx"])
-
-    if restart_index <= 0:
+    if state.restart_index <= 0:
         raise RuntimeError(
             "Restart driver requires CASE_RESUBMIT_INDEX to be greater than zero."
         )
 
     load_fv3_state()
 
-    state.update(runtime_env)
-
-    state.restart_no = restart_index
-    state.resubmit_idx = restart_index
-    state.total_restarts = state.resubmit + 1
+    state.update(runtime_env_vars())
+    state.restart_no = state.restart_index
     state.warm_start = True
 
-    if not 0 <= state.resubmit_idx <= state.resubmit:
+    if state.restart_no > state.resubmit:
         raise ValueError(
-            f"Invalid resubmit state: {state.resubmit_idx=} {state.resubmit=}"
+            f"Invalid resubmit state: {state.restart_no=} {state.resubmit=}"
         )
 
-    state.update(configure_directories(state))
+    configure_directories(state)
     record_segment_start()
 
 
@@ -61,7 +55,7 @@ def restart_driver() -> None:
     _load_restart_state()
     log.info("Starting restart preprocessing")
 
-    if state.resume_run:  # set by case_continue.sh for the segment it resumes
+    if state.resume_run:
         log.info(
             "Resuming %s at segment %d (%d segments in total)",
             state.case_name,
@@ -86,7 +80,6 @@ def restart_driver() -> None:
 
     gen_shield_run_sh()
 
-    state.resume_run = False  # applies to this segment only
     hours = hours_since(os.environ["SESSION_START_TIME"])
     state.preprocess_hours[state.restart_no] = round(hours, 2)
     save_fv3_state()
@@ -98,7 +91,7 @@ def stage_restart(restart_dir: Path, state_file: Path) -> None:
 
     The preprocess has rebuilt the grid, orography and initial conditions. The
     archived state.yaml is installed with the values that follow from the
-    current run_config.yaml (resubmit and the run length) and the restart files
+    current run_config.yaml (resubmit, fix_src and the run length) and the restart files
     are copied to RESTART, which the restart driver promotes to INPUT.
     """
     log.info("Staging restart files from %s", restart_dir)
@@ -107,14 +100,8 @@ def stage_restart(restart_dir: Path, state_file: Path) -> None:
         raise FileNotFoundError(f"{restart_files / 'coupler.res'} not found")
 
     data = open_yaml(state_file)
-    for key in (
-        "resubmit",
-        "total_run_hours",
-        "forecast_length",
-        "run_config_includes",
-        "plugins_config_includes",
-    ):
-        data[key] = state[key]
+    data["resubmit"] = state.resubmit
+    data["fix_src"] = str(state.fix_src)
     dump_yaml(
         data,
         Path(state.case_dir) / "state.yaml",
@@ -127,6 +114,6 @@ def stage_restart(restart_dir: Path, state_file: Path) -> None:
 
     # From the second restart the driver relinks the static inputs from IC/INPUT,
     # the cold-start INPUT, which it would otherwise archive as IC/R<n>_INPUT.
-    if int(os.environ["CASE_RESUBMIT_INDEX"]) >= 2:
+    if state.restart_index >= 2:
         shutil.move(state.input, Path(state.ic_data) / "INPUT")
         Path(state.input).mkdir()

@@ -324,7 +324,6 @@ def preprocess_only():
     for pattern in ["*.out", "*table*"]:
         files_to_rm.extend(state.case_dir.glob(pattern))
     remove_path(*files_to_rm)
-    state.resubmit_idx = 0
     state.restart_no = 0
     state.preprocess_only = False
     log.info("Completed preprocess-only run")

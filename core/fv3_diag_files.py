@@ -12,12 +12,12 @@ regridder) finds a variable whatever the user called it.
 
 import csv
 import difflib
+import re
 from functools import lru_cache
 from itertools import groupby
 from pathlib import Path
 
 import pandas as pd
-from fv3_paths import paths
 from fv3_state import state
 from fv3_utils import copy_path, dump_yaml, open_yaml
 
@@ -281,11 +281,17 @@ def check_diag_fields(table: AsciiDiagTable | YamlDiagTable) -> None:
 
 def staged_diag_table() -> AsciiDiagTable | YamlDiagTable | None:
     """The diag_table staged in the case directory for the model, if any."""
-    case_dir = Path(paths["case_dir"])
+    case_dir = state.case_dir
     for name in ("diag_table.yaml", "diag_table"):
         if (case_dir / name).exists():
             return read_diag_table(case_dir / name)
     return None
+
+
+def diag_handles() -> list[str]:
+    """File handles of the staged diag_table, without the HIST/ prefix and segment number."""
+    table = staged_diag_table()
+    return [re.sub(r"^HIST/|\.\d+$", "", name) for name in table.stream_names()]
 
 
 class _Variables(dict):
@@ -360,8 +366,7 @@ def update_yaml_diag(restart_no: int):
     table = YamlDiagTable(src)
     check_diag_fields(table)
     load_variables(table)
-    state.diag_handles = table.stream_names()
-    table.data["title"] = str(state.description)
+    table.data["title"] = str(state.tag)
     table.data["base_date"] = f"{dt.year} {dt.month} {dt.day} {dt.hour} 0 0"
     for diag_file in table.data["diag_files"]:
         diag_file["file_name"] = f"HIST/{diag_file['file_name']}.{restart_no:02d}"
@@ -388,13 +393,12 @@ def update_legacy_diag(restart_no: int):
     table = AsciiDiagTable(user_diag if user_diag.exists() else template_diag)
     check_diag_fields(table)
     load_variables(table)
-    state.diag_handles = table.stream_names()
 
     def tag(handle: str) -> str:
         return f"HIST/{handle}.{restart_no:02d}"
 
     table.data["header"] = {
-        "title": str(state.description),
+        "title": str(state.tag),
         "base_date": f"{dt.year} {dt.month:02d} {dt.day:02d} {dt.hour:02d} 0 0",
     }
     handles = set(table.streams)

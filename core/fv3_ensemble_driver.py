@@ -100,7 +100,7 @@ def ensemble_config():
     log.info("Generating ensemble member %d", state.ensemble_id)
 
     checksum = compute_checksum(
-        state,
+        state.to_dict() | {"ensemble_id": state.ensemble_id},
         hash_keys=[
             "ensemble_id",
             "n_ensembles",

@@ -2,7 +2,7 @@ import logging
 import os
 from pathlib import Path
 
-from fv3_runtime import SRUN
+from fv3_scheduler import scheduler
 from fv3_state import state
 
 log = logging.getLogger("PREPROCESS")
@@ -10,10 +10,11 @@ log = logging.getLogger("PREPROCESS")
 
 def gen_shield_run_sh() -> None:
     log.info("Writing SHiELD run script")
-    mpi_launcher = ["mpirun", "-np"]
     native_modules = state.modules
-    native_launcher = " ".join([*SRUN, "-n"])
-    container_launcher = " ".join(mpi_launcher)
+    native_launcher = " ".join(
+        scheduler.get_launcher(state.total_pes, state.mpi_launcher)
+    )
+    container_launcher = f"mpirun -np {state.total_pes}"
 
     gen_shield_container_scripts(native_modules, native_launcher, container_launcher)
 
@@ -45,7 +46,11 @@ def gen_shield_container_scripts(
         }
 
     else:
-        modules = "\n".join(f"module load {m}" for m in native_modules)
+        modules = (
+            "\n".join(f"module load {m}" for m in native_modules)
+            if native_modules
+            else ""
+        )
 
         cfg = {
             "log_file": log_file,
@@ -74,7 +79,6 @@ def write_shield_sh(
     content = content.replace("__MODULES__", str(modules))
     content = content.replace("__CASE_DIR__", str(state.case_dir))
     content = content.replace("__LAUNCHER__", str(launcher))
-    content = content.replace("__TOTAL_PES__", str(state.total_pes))
     content = content.replace("__EXECUTABLE__", str(exe))
     content = content.replace("__LOG_FILE__", str(log_file))
     content = content.replace("__EXIT_CODE_FILE__", str(exit_code))

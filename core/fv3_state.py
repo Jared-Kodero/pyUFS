@@ -1,3 +1,6 @@
+# ruff: noqa: RUF009
+from __future__ import annotations
+
 import dataclasses
 import hashlib
 import json
@@ -9,10 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fv3_paths import case_paths, paths
 from fv3_utils import (
     FlowListDumper,
     dump_yaml,
+    format_forecast_length,
     open_yaml,
     parse_datetime,
     parse_resolution,
@@ -23,12 +26,10 @@ log_format = "%(asctime)s - %(name)-10s - %(levelname)-7s - %(message)s"
 
 
 def setup_logging() -> None:
-    """Configure the root logger of the workflow processes.
+    """Configure the root logger of the workflow processes, in UTC (marked Z).
 
-    Times are UTC, marked Z. Called by the entry points (driver.py, fv3_regrid.py,
-    fv3_finalize_run.py, fv3_shield_hook.py), not
-    at import, so importing a module never replaces the handlers of the importing
-    program.
+    Called by the entry points, not at import, so importing a module never replaces
+    the handlers of the importing program.
     """
     logging.Formatter.converter = time.gmtime  # log times in UTC
     logging.basicConfig(
@@ -50,25 +51,32 @@ PATH_FIELDS = frozenset(
     {
         "fix_src",
         "ufs_bin_dir",
-        "submit_dir",
-        "case_dir",
-        "archive_dir",
-        "pyufs",
-        "configs",
-        "tmp",
-        "hist",
-        "grid",
-        "logs",
-        "fix",
-        "input",
-        "output",
-        "restarts",
-        "ic_data",
-        "bc_data",
-        "run_config",
         "model_input_dir",
     }
 )
+
+
+# Subdirectories of the case directory, by FV3State attribute.
+CASE_SUBDIRS = {
+    "tmp": "TMP",
+    "hist": "HIST",
+    "grid": "GRID",
+    "logs": "LOGS",
+    "fix": "FIXED",
+    "input": "INPUT",
+    "output": "OUTPUT",
+    "restarts": "RESTART",
+    "ic_data": "IC",
+    "bc_data": "BC",
+}
+
+
+def _list() -> Any:
+    return field(default_factory=list)
+
+
+def _dict() -> Any:
+    return field(default_factory=dict)
 
 
 @dataclass
@@ -101,7 +109,10 @@ class FV3State:
     modules: list[str] | None = None
     shield_release: str | None = None
     shield_exe: str | None = None
-    # SLURM submission
+    # Job submission
+    scheduler: str = "slurm"
+    account: str | None = None
+    mpi_launcher: str | None = None
     constraint_node: str | None = None
     exclusive_node: bool | None = None
     walltime: int | None = None
@@ -110,11 +121,11 @@ class FV3State:
     partition: str | None = None
     n_cpus_per_task: int | None = None
     job_mem_gb: int | None = None
-    sbatch_options: str | None = None
+    submit_options: str | None = None
     logfile: str | None = None
     # Case metadata and diagnostics
     case_name: str | None = None
-    description: str | None = None
+    case_description: str | None = None
     fv3_debug: bool | None = None
     archive_data: bool | None = None
     merge_freq: int = -1  # -1: merge at end; 0: no merging; n: every n segments
@@ -185,101 +196,222 @@ class FV3State:
     pyufs_branch: str | None = None
     ufs_utils_version: str | None = None
     python_version: str | None = None
-    # Resolved paths of the files included by run_config.yaml and by the plugins
-    # file, in the order they were read; set at the cold start
-    run_config_includes: list[str] = field(default_factory=list)
-    plugins_config_includes: list[str] = field(default_factory=list)
     # Case
-    case_description: str = ""
     ensemble_seed: int = 0  # seed of the ensemble perturbation, from the checksum
-    total_run_hours: int = 0
-    forecast_length: str = ""
     # Grid geometry and nesting
-    res_km: list[float] = field(default_factory=list)
+    res_km: list[float] = _list()
     n_nests: int = 0
     nest_type: str | None = None
-    istart_nest: list[int] = field(default_factory=list)
-    iend_nest: list[int] = field(default_factory=list)
-    jstart_nest: list[int] = field(default_factory=list)
-    jend_nest: list[int] = field(default_factory=list)
-    nest_ioffsets: list[int] = field(default_factory=list)
-    nest_joffsets: list[int] = field(default_factory=list)
+    istart_nest: list[int] = _list()
+    iend_nest: list[int] = _list()
+    jstart_nest: list[int] = _list()
+    jend_nest: list[int] = _list()
+    nest_ioffsets: list[int] = _list()
+    nest_joffsets: list[int] = _list()
     # Decomposition
-    ngrid_cells: list[int] = field(default_factory=list)
-    ntiles: list[int] = field(default_factory=list)
-    npx: list[int] = field(default_factory=list)
-    npy: list[int] = field(default_factory=list)
-    layout: list[list[int]] = field(default_factory=list)
-    io_layout: list[list[int]] = field(default_factory=list)
-    blocksize: list[int] = field(default_factory=list)
-    grid_pes: list[int] = field(default_factory=list)
-    total_pes: int = 0
+    ngrid_cells: list[int] = _list()
+    ntiles: list[int] = _list()
+    npx: list[int] = _list()
+    npy: list[int] = _list()
+    layout: list[list[int]] = _list()
+    io_layout: list[list[int]] = _list()
+    blocksize: list[int] = _list()
+    grid_pes: list[int] = _list()
 
     # Model supplying each field group per domain, in the order of ic_domains
     # ("global", "nest02", ..., or "regional"); None when a group was not
     # converted. Set by chgres_cube.run_chgres when ICs are generated.
-    ic_domains: list[str] = field(default_factory=list)
-    ic_source_atm: list[str | None] = field(default_factory=list)
-    ic_source_sfc: list[str | None] = field(default_factory=list)
-    ic_source_nst: list[str | None] = field(default_factory=list)
-
-    # --- Job environment (fv3_utils.runtime_env_vars) ---
-    multi_node: bool = False
-    ensemble_id: int = 0
-    resubmit_idx: int = 0
-    # Set by case_continue.sh for the one segment it resumes; never saved as True.
-    resume_run: bool = False
-    # Preprocessing node, set at the cold start.
-    preprocess_dask_scheduler: str | None = None
+    ic_domains: list[str] = _list()
+    ic_source_atm: list[str | None] = _list()
+    ic_source_sfc: list[str | None] = _list()
+    ic_source_nst: list[str | None] = _list()
 
     # --- Progress, updated every segment ---
-    restart_no: int = 0
-    total_restarts: int = 1  # resubmit + 1, which a restart may raise
+    restart_no: int = 0  # segment of this job, 0 at the cold start
     warm_start: bool = False
     shield_start_time: float | None = None  # epoch s of the current SHiELD run
     # Merged output files already finalized by the regridder, by file name.
-    merged_files: list[str] = field(default_factory=list)
-    # Diag_table file handles (streams) of the current segment, set when staged.
-    diag_handles: list[str] = field(default_factory=list)
+    merged_files: list[str] = _list()
     # Segments: index = segment, latest attempt; None until reached
-    job_id: list[int | None] = field(default_factory=list)
-    attempt: list[int | None] = field(default_factory=list)
-    start_time: list[str | None] = field(default_factory=list)  # wall clock, UTC
-    model_start_time: list[str | None] = field(default_factory=list)
-    model_end_time: list[str | None] = field(default_factory=list)
-    exit_code: list[int | None] = field(default_factory=list)  # SHiELD
-    preprocess_hours: list[float | None] = field(default_factory=list)
-    shield_run_hours: list[float | None] = field(default_factory=list)
-    regrid_hours: list[float | None] = field(default_factory=list)
-    used_walltime: list[float | None] = field(default_factory=list)  # job hours
-    sypd: list[float | None] = field(default_factory=list)
+    preprocess_hours: list[float | None] = _list()
+    shield_run_hours: list[float | None] = _list()
+    regrid_hours: list[float | None] = _list()
+    used_walltime: list[float | None] = _list()  # job hours
+    sypd: list[float | None] = _list()
 
-    # --- Case paths (fv3_paths), not configuration ---
-    pyufs: Path | None = None  # derived: the checkout containing this file
-    run_config: Path | None = None
-    submit_dir: Path | None = None
-    case_dir: Path | None = None
-    archive_dir: Path | None = None
-    configs: Path | None = None
-    tmp: Path | None = None
-    hist: Path | None = None
-    grid: Path | None = None
-    logs: Path | None = None
-    fix: Path | None = None
-    python: Path | None = None
-    input: Path | None = None
-    output: Path | None = None
-    restarts: Path | None = None
-    ic_data: Path | None = None
-    bc_data: Path | None = None
+    # --- Derived values, never stored ---------------------------------------
 
-    plugins: dict[str, dict] = field(default_factory=dict)
+    @property
+    def pyufs(self) -> Path:
+        """The checkout containing this file."""
+        return Path(__file__).resolve().parent.parent
+
+    @property
+    def configs(self) -> Path:
+        return self.pyufs / "config"
+
+    @property
+    def submit_dir(self) -> Path:
+        """Directory the case was submitted from (SUBMIT_DIR, set by the launchers)."""
+        return Path(os.environ["SUBMIT_DIR"])
+
+    @property
+    def case_dir(self) -> Path:
+        """Run directory of the case (CASE_DIR, set by the launchers)."""
+        return Path(os.environ["CASE_DIR"])
+
+    @property
+    def archive_dir(self) -> Path | None:
+        """Archive directory of the case, None when it is not archived."""
+        value = os.getenv("ARCHIVE_DIR")
+        return Path(value) if value else None
+
+    # Per-job values from the environment that the launchers set (case_run.sh).
+    # They belong to this job, not to the case, so they are never saved.
+
+    @property
+    def restart_index(self) -> int:
+        """Segment this job continues, 0 at the cold start."""
+        return int(os.getenv("CASE_RESUBMIT_INDEX", "0"))
+
+    @property
+    def resume_run(self) -> bool:
+        """Whether case_continue.sh resumes a failed segment."""
+        return bool(int(os.getenv("CASE_CONTINUE_RUN", "0")))
+
+    @property
+    def multi_node(self) -> bool:
+        return bool(int(os.getenv("CASE_MULTI_NODE_FLAG", "0")))
+
+    @property
+    def ensemble_id(self) -> int:
+        """Ensemble member of this job, 0 when not an ensemble; members start at 1."""
+        return int(os.getenv("CASE_ENSEMBLE_ID", "0"))
+
+    @property
+    def memory_flag(self) -> bool:
+        """Whether the job has the memory to run the preprocessing in parallel."""
+        return bool(os.getenv("CASE_MEM_GB_PER_NODE"))
+
+    @property
+    def dask_scheduler(self) -> str:
+        """Dask scheduler of the preprocessing: processes need 32 CPUs or the memory flag."""
+        few_cpus = len(os.sched_getaffinity(0)) < 32 and not self.memory_flag
+        return "synchronous" if few_cpus else "processes"
+
+    @property
+    def tmp(self) -> Path:
+        """TMP: scratch of the preprocessing tools."""
+        return self.case_dir / CASE_SUBDIRS["tmp"]
+
+    @property
+    def hist(self) -> Path:
+        """HIST: model history output of the segment."""
+        return self.case_dir / CASE_SUBDIRS["hist"]
+
+    @property
+    def grid(self) -> Path:
+        """GRID: grid and mosaic files."""
+        return self.case_dir / CASE_SUBDIRS["grid"]
+
+    @property
+    def logs(self) -> Path:
+        """LOGS: logs of the stages."""
+        return self.case_dir / CASE_SUBDIRS["logs"]
+
+    @property
+    def fix(self) -> Path:
+        """FIXED: static fix files of the case."""
+        return self.case_dir / CASE_SUBDIRS["fix"]
+
+    @property
+    def input(self) -> Path:
+        """INPUT: model inputs, promoted RESTART at a warm start."""
+        return self.case_dir / CASE_SUBDIRS["input"]
+
+    @property
+    def output(self) -> Path:
+        """OUTPUT: regridded output."""
+        return self.case_dir / CASE_SUBDIRS["output"]
+
+    @property
+    def restarts(self) -> Path:
+        """RESTART: model restart files."""
+        return self.case_dir / CASE_SUBDIRS["restarts"]
+
+    @property
+    def ic_data(self) -> Path:
+        """IC: initial conditions, and archived earlier INPUT."""
+        return self.case_dir / CASE_SUBDIRS["ic_data"]
+
+    @property
+    def bc_data(self) -> Path:
+        """BC: regional boundary conditions."""
+        return self.case_dir / CASE_SUBDIRS["bc_data"]
+
+    @property
+    def total_restarts(self) -> int:
+        """Number of segments."""
+        return self.resubmit + 1
+
+    @property
+    def total_pes(self) -> int:
+        return sum(self.grid_pes)
+
+    @property
+    def total_run_hours(self) -> int:
+        return sum(
+            segment_hours(
+                self.init_datetime,
+                self.run_length,
+                self.run_length_units,
+                self.total_restarts,
+            )
+        )
+
+    @property
+    def forecast_length(self) -> str:
+        return format_forecast_length(self.total_run_hours)
+
+    @property
+    def model_start_time(self) -> list[str]:
+        """Model time at the start of each segment, ``YYYYMMDDHHZ``."""
+        return [f"{t:%Y%m%d%HZ}" for t in self._segment_edges()[:-1]]
+
+    @property
+    def model_end_time(self) -> list[str]:
+        """Model time at the end of each segment, ``YYYYMMDDHHZ``."""
+        return [f"{t:%Y%m%d%HZ}" for t in self._segment_edges()[1:]]
+
+    @property
+    def tag(self) -> str:
+        """``<init_datetime>_<case_name>`` in upper case, which titles the outputs."""
+        return "_".join(
+            str(value).upper()
+            for value in (self.init_datetime, self.case_name)
+            if value
+        )
+
+    def _segment_edges(self) -> list[pd.Timestamp]:
+        hours = segment_hours(
+            self.init_datetime,
+            self.run_length,
+            self.run_length_units,
+            self.total_restarts,
+        )
+        return [
+            self.init_datetime + pd.Timedelta(hours=sum(hours[:i]))
+            for i in range(len(hours) + 1)
+        ]
+
+    plugins: dict[str, dict] = _dict()
 
     # --- Field access ---------------------------------------------------------
 
     def __setattr__(self, name: str, value: Any) -> None:
         if name not in _FIELD_NAMES:
-            raise AttributeError(f"FV3State has no field {name!r}")
+            derived = " (derived, not settable)" if name in _DERIVED_NAMES else ""
+            raise AttributeError(f"FV3State has no field {name!r}{derived}")
         if name in PATH_FIELDS and isinstance(value, str) and not value.strip():
             value = None
         if name in PATH_FIELDS and value is not None and not isinstance(value, Path):
@@ -287,7 +419,7 @@ class FV3State:
         object.__setattr__(self, name, value)
 
     def __getitem__(self, name: str) -> Any:
-        if name not in _FIELD_NAMES:
+        if name not in _FIELD_NAMES and name not in _DERIVED_NAMES:
             raise KeyError(name)
         return getattr(self, name)
 
@@ -297,16 +429,13 @@ class FV3State:
         setattr(self, name, value)
 
     def __contains__(self, name: object) -> bool:
-        return name in _FIELD_NAMES
+        return name in _FIELD_NAMES or name in _DERIVED_NAMES
 
     def get(self, name: str, default: Any = None) -> Any:
-        if name not in _FIELD_NAMES:
+        if name not in _FIELD_NAMES and name not in _DERIVED_NAMES:
             raise KeyError(f"FV3State has no field {name!r}")
         value = getattr(self, name)
         return default if value is None else value
-
-    def keys(self) -> list[str]:
-        return list(_FIELD_NAMES)
 
     def items(self) -> list[tuple[str, Any]]:
         return [(name, getattr(self, name)) for name in _FIELD_NAMES]
@@ -328,21 +457,17 @@ class FV3State:
                 value = f.default
             object.__setattr__(self, f.name, value)
 
-    clear = reset
-
 
 _FIELD_NAMES = tuple(f.name for f in dataclasses.fields(FV3State))
+_DERIVED_NAMES = frozenset(
+    name for name, value in vars(FV3State).items() if isinstance(value, property)
+)
 
 state = FV3State()
 
+
 # Per-segment lists of FV3State
 SEGMENT_FIELDS = (
-    "job_id",
-    "attempt",
-    "start_time",
-    "model_start_time",
-    "model_end_time",
-    "exit_code",
     "preprocess_hours",
     "shield_run_hours",
     "regrid_hours",
@@ -352,9 +477,6 @@ SEGMENT_FIELDS = (
 
 
 def compute_checksum(data: dict | FV3State, hash_keys: list | None = None) -> str:
-    if not isinstance(hash_keys, list) and hash_keys is not None:
-        raise ValueError("hash_keys must be a list of keys to include in the hash")
-
     _hash_keys = [
         "c_res",
         "gtype",
@@ -368,14 +490,12 @@ def compute_checksum(data: dict | FV3State, hash_keys: list | None = None) -> st
         "lat_min",
         "lat_max",
         "init_datetime",
+        "forecast_hour",
     ]
 
     if hash_keys is not None:
         _hash_keys += list(hash_keys)
 
-    # Hashed only when set, so checksums of existing cases remain valid.
-    if data.get("forecast_hour"):
-        _hash_keys.append("forecast_hour")
     plugins = data.get("plugins")
 
     def _normalize_for_hash(value):
@@ -384,19 +504,16 @@ def compute_checksum(data: dict | FV3State, hash_keys: list | None = None) -> st
                 str(k): _normalize_for_hash(v)
                 for k, v in sorted(value.items(), key=lambda item: str(item[0]))
             }
-        if isinstance(value, list):
+        if isinstance(value, (list, tuple)):
             return [_normalize_for_hash(v) for v in value]
         if isinstance(value, pd.Timestamp):
             return str(value)
-
-        if isinstance(value, tuple):
-            return [_normalize_for_hash(v) for v in value]
         return value
 
     payload = {key: _normalize_for_hash(data.get(key, None)) for key in _hash_keys}
     if plugins:
         payload["plugins"] = _normalize_for_hash(plugins)
-    # "C96" and 96 are the same grid, and checksums of existing cases hold 96.
+    # "C96" and 96 are the same grid.
     try:
         payload["c_res"] = parse_resolution(payload["c_res"])
     except (TypeError, ValueError):
@@ -407,36 +524,19 @@ def compute_checksum(data: dict | FV3State, hash_keys: list | None = None) -> st
 
 
 def record_segment_start() -> None:
-    """Record the start of this job's segment: model dates, job and attempt."""
+    """Clear the results of an earlier attempt of this job's segment."""
     n = state.restart_no
     # Pad to the segment count, which case_continue.sh --restart-dir can raise.
     for name in SEGMENT_FIELDS:
         state[name] += [None] * (state.total_restarts - len(state[name]))
     # Results of an earlier attempt of this segment are cleared.
     for name in (
-        "exit_code",
         "preprocess_hours",
         "shield_run_hours",
         "regrid_hours",
         "sypd",
     ):
         state[name][n] = None
-    hours = segment_hours(
-        state.init_datetime,
-        state.run_length,
-        state.run_length_units,
-        state.total_restarts,
-    )
-    edges = [
-        state.init_datetime + pd.Timedelta(hours=sum(hours[:i]))
-        for i in range(len(hours) + 1)
-    ]
-    state.model_start_time = [f"{t:%Y%m%d%HZ}" for t in edges[:-1]]
-    state.model_end_time = [f"{t:%Y%m%d%HZ}" for t in edges[1:]]
-    state.attempt[n] = (state.attempt[n] or 0) + 1
-    state.job_id[n] = int(os.environ["SLURM_JOB_ID"])
-    start = time.gmtime(int(os.environ["SESSION_START_TIME"]))
-    state.start_time[n] = time.strftime("%Y%m%d%HZ", start)
 
 
 def update_walltime() -> None:
@@ -449,20 +549,21 @@ def update_walltime() -> None:
 
 
 def save_fv3_state(cfg: FV3State | None = None, path: Path | None = None) -> None:
-    """Save the state to a YAML file, excluding the per-run case paths."""
+    """Save the state to a YAML file, without the paths of this job."""
 
     _cfg = state if cfg is None else cfg
 
     if path is None:
-        path = Path(paths["case_dir"]) / "state.yaml"
+        path = state.case_dir / "state.yaml"
 
     data = {}
     for k, v in _cfg.items():
-        if k in case_paths:
-            continue
         if isinstance(v, Path):
             v = str(v)
         data[k] = v
+
+    if not data["merged_files"]:  # only kept while a merge is under way
+        del data["merged_files"]
 
     if data.get("init_datetime") is not None:
         data["init_datetime"] = pd.Timestamp(data["init_datetime"]).strftime(
@@ -479,8 +580,8 @@ def save_fv3_state(cfg: FV3State | None = None, path: Path | None = None) -> Non
 
 
 def load_fv3_state() -> FV3State:
-    """Load the persisted state, then apply the current environment paths."""
-    path = Path(paths["case_dir"]) / "state.yaml"
+    """Load the persisted state."""
+    path = state.case_dir / "state.yaml"
 
     if not path.exists():
         raise FileNotFoundError(f"Restart state file not found: {path}")
@@ -495,6 +596,5 @@ def load_fv3_state() -> FV3State:
 
     state.reset()
     state.update(data)
-    state.update(paths)
 
     return state

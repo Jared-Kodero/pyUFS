@@ -44,15 +44,12 @@ def main(step: str) -> None:
         log.error(
             "%s Failed after %.2f h (exit %d); see %s", label, hours, code, log_file
         )
-        state.exit_code[n] = code
-        save_fv3_state()
         return
 
     days = (end - begin).total_seconds() / 86400
     # CPMIP (Balaji et al. 2017): SYPD = simulated years / wall-clock days,
     # CHSY = 24 * cores / SYPD.
     sypd = (days / 365) / (hours / 24)
-    state.exit_code[n] = code
     state.shield_run_hours[n] = round(hours, 2)
     state.sypd[n] = round(sypd, 2)
     save_fv3_state()

@@ -82,21 +82,18 @@ PANEL_FIG_IN = 3.4  # width of one face panel, inches
 FIG_DPI = 300  # dots per inch for the figure, so a 3.4" panel is 4080 pixels wide
 
 
-def earth_colors(n, seed=42):
+def earth_colors(n):
     """Return n earth-tone colours.
 
     The first len(EARTH_TONES) colours are the fixed palette above, taken in
     order, so a given nest keeps its colour between runs and between figures.
     Beyond that the palette is reused with progressively lower value and higher
-    saturation rather than repeated identically. The seed is retained for call
-    compatibility and only offsets the starting entry.
+    saturation rather than repeated identically.
     """
     n = max(int(n), 0)
-    rng = np.random.default_rng(seed)
-    start = int(rng.integers(0, len(EARTH_TONES))) if seed is None else 0
     colors = []
     for k in range(n):
-        idx = (start + k) % len(EARTH_TONES)
+        idx = k % len(EARTH_TONES)
         cycle = k // len(EARTH_TONES)
         rgb = to_rgb(EARTH_TONES[idx])
         if cycle:
@@ -108,7 +105,7 @@ def earth_colors(n, seed=42):
     return colors
 
 
-def tile_palette(n_nests, seed=42):
+def tile_palette(n_nests):
     """Return colours for the six global faces followed by n_nests nests.
 
     The global faces share one neutral colour so the nests are the only
@@ -116,7 +113,7 @@ def tile_palette(n_nests, seed=42):
     (tile 6 + k) is at index 5 + k.
     """
     n_nests = max(int(n_nests), 0)
-    return [GLOBAL_TILE_COLOR] * N_GLOBAL_TILES + earth_colors(n_nests, seed=seed)
+    return [GLOBAL_TILE_COLOR] * N_GLOBAL_TILES + earth_colors(n_nests)
 
 
 def tile_number(path):

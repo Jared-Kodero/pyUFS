@@ -8,6 +8,7 @@ import pandas as pd
 from chgres_cube import run_chgres_cube
 from cpld_gridgen import gridgen_res, run_cpld_gridgen
 from fv3_diag_files import update_table_files
+from fv3_dirs import configure_directories
 from fv3_driver_grid import run_driver
 from fv3_ensemble_driver import ensemble_config
 from fv3_external_ic import init_external_ic
@@ -15,13 +16,13 @@ from fv3_fixed_files import update_fixed_files
 from fv3_ic_data import preprocess_only, validate_ic_grib_files
 from fv3_namelists import create_namelists
 from fv3_nesting import get_centers, nest_info, validate_nests
-from fv3_paths import CONTAINER_UFS_BIN_DIR, configure_directories, paths
 from fv3_pes_config import calc_cpu_alloc, get_grid_info
 from fv3_plot_grid import plot_grid
 from fv3_regional_bc import BC_INTERVAL_HOURS
 from fv3_restart_driver import restart_driver, stage_restart
 from fv3_runscripts import gen_shield_run_sh
 from fv3_runtime import log, log_release
+from fv3_scheduler import scheduler
 from fv3_state import (
     record_segment_start,
     save_fv3_state,
@@ -31,7 +32,6 @@ from fv3_utils import (
     SURFACE_TOOLS,
     cres_to_deg,
     dump_yaml,
-    format_forecast_length,
     hours_since,
     load_config,
     load_tool_config,
@@ -44,6 +44,9 @@ from fv3_utils import (
 )
 from global_cycle_driver import GLOBAL_GTYPES, run_surface_cycle
 from release import resolve_release
+
+# UFS_UTILS executables inside the preprocess image, used when ufs_bin_dir is unset.
+CONTAINER_UFS_BIN_DIR = Path("/UFS_UTILS/exec")
 
 # Files the user may supply; logged with their full path when set.
 USER_FILES = {
@@ -68,14 +71,13 @@ def _log_initial_state(
     if state.preprocess_only:
         mode += ", preprocess only"
 
-    log.info("Case: %s", os.getenv("SLURM_JOB_NAME") or state.case_name)
-    log.info("Description: %s", state.description)
+    log.info("Case: %s", scheduler.get_jobname() or state.case_name)
+    log.info("Description: %s", state.tag)
     log.info("Mode: %s", mode)
     if state.ensemble_run:
         log.info("Ensemble member: %s", f"{state.ensemble_id}/{state.n_ensembles}")
 
-    log.info("Configuration file: %s", state.run_config)
-    log.info("Included files: %s", ", ".join(state.run_config_includes) or "none")
+    log.info("Configuration file: %s", state.submit_dir / "run_config.yaml")
     log.info("Plugins file: %s", plugins_path or "none")
     # Labels end in file, directory or executable; files, then directories, then executables.
     log.info("Submit directory: %s", state.submit_dir)
@@ -95,7 +97,7 @@ def _log_initial_state(
         log.info("SHiELD executable: container image (SHiELD)")
     else:
         log.info("SHiELD executable: %s", state.shield_exe)
-    log.info("Python executable: %s", state.python)
+    log.info("Python executable: %s", os.getenv("PYUFS_PYTHON"))
     settings = {k: v for cfg in tool_configs.values() for k, v in cfg.items()}
     for key, label in USER_FILES.items():
         if settings.get(key):
@@ -139,8 +141,8 @@ def validate_pyufs_options() -> dict[str, dict]:
     Returns {tool: settings}, with file paths expanded and checked.
     """
     validate_ic_grib_files()
-    submit_dir = Path(paths["submit_dir"])
-    config_dir = Path(paths["configs"])
+    submit_dir = state.submit_dir
+    config_dir = state.configs
     restart_dir = os.environ.get("CASE_RESTART_DIR")
     configs = {}
     for name in SURFACE_TOOLS:
@@ -190,15 +192,12 @@ def validate_pyufs_options() -> dict[str, dict]:
 
 
 def _load_initial_state() -> None:
-
     release = log_release()
     runtime_env = runtime_env_vars()
-    runtime_config_path = Path(paths["submit_dir"]) / "run_config.yaml"
-    run_config_includes: list[str] = []
+    runtime_config_path = state.submit_dir / "run_config.yaml"
     merged_config = load_config(
         runtime_config_path,
-        includes=run_config_includes,
-        defaults=Path(paths["configs"]) / "run_config.yaml",
+        defaults=state.configs / "run_config.yaml",
     )
     merged_config["shield_release"] = resolve_release(
         merged_config.get("shield_release")
@@ -206,10 +205,9 @@ def _load_initial_state() -> None:
 
     plugins_file = merged_config.pop("plugins_config", None)
     plugins_path = None
-    state.clear()
+    state.reset()
     state.update(release)
     state.update(merged_config)
-    state.run_config_includes = run_config_includes
     state.update(runtime_env)
     # case_submit.py (release.resolve_runtime) checked the native paths. The use_container
     # switches alone choose the mode; the path of a containerized side is ignored.
@@ -224,9 +222,6 @@ def _load_initial_state() -> None:
     for key in ("init_datetime", "run_length"):
         if state[key] is None:
             raise ValueError(f"run_config.yaml must set {key}")
-    state.case_description = state.get("description", "")
-    description = [state.init_datetime, state.case_name]
-    state.description = "_".join(str(value).upper() for value in description if value)
     # init_datetime names the source cycle; the ICs are its forecast_hour
     # forecast, so the model clock (coupler_nml current_date, the chgres_cube
     # date and the regional boundary hours) starts forecast_hour hours later.
@@ -236,41 +231,22 @@ def _load_initial_state() -> None:
     state.init_datetime = parse_datetime(state.init_datetime) + pd.Timedelta(
         hours=state.forecast_hour
     )
-    state.run_config = runtime_config_path
     state.c_res = parse_resolution(state.c_res)
     if plugins_file:
-        plugins_path = (Path(os.path.expandvars(plugins_file)).expanduser()).resolve()
-        plugins_config_includes: list[str] = []
+        plugins_path = Path(os.path.expandvars(plugins_file)).expanduser().resolve()
         # Validates the plugins, so a bad setting fails before grid and IC generation
-        state.plugins = fv3_plugins.load(plugins_path, plugins_config_includes)
-        state.plugins_config_includes = plugins_config_includes
+        state.plugins = fv3_plugins.load(plugins_path)
     tool_configs = validate_pyufs_options() if state.generate_ic_data else {}
-    state.warm_start = False
-    state.restart_no = 0
-    state.resubmit_idx = 0
-    state.total_restarts = state.resubmit + 1
-    state.merged_files = []
-
-    state.total_run_hours = sum(
-        segment_hours(
-            state.init_datetime,
-            state.run_length,
-            state.run_length_units,
-            state.total_restarts,
-        )
-    )
-    state.forecast_length = format_forecast_length(state.total_run_hours)
     record_segment_start()
 
-    state.update(configure_directories(state))
+    configure_directories(state)
     if state.generate_ic_data:
         # Resolved settings, read by the surface tools and archived with the case
         for name in SURFACE_TOOLS:
             (state.case_dir / f"{name}.yaml").unlink(missing_ok=True)
         for name, config in tool_configs.items():
             dump_yaml(config, state.case_dir / f"{name}.yaml")
-    refine_ratio = state.refine_ratio
-    state.refine_ratio = to_list(refine_ratio)
+    state.refine_ratio = to_list(state.refine_ratio)
 
     if len(state.refine_ratio) == 1:
         state.res_km = [cres_to_deg(state.c_res).km]
@@ -340,11 +316,7 @@ def _load_initial_state() -> None:
                 )
             get_centers(state)
 
-    available_cpus = require_minimum_cpus()
-    if available_cpus < 32 and not os.environ.get("CASE_MEMORY_FLAG"):
-        state.preprocess_dask_scheduler = "synchronous"
-    else:
-        state.preprocess_dask_scheduler = "processes"
+    require_minimum_cpus()
 
     _log_initial_state(plugins_path, tool_configs)
 

@@ -9,7 +9,7 @@ from fv3_state import load_fv3_state, state
 from fv3_utils import ic_filename
 
 # Settings that describe the staged grid and initial conditions. The bundle's
-# state.yaml is authoritative for these; every other setting (description,
+# state.yaml is authoritative for these; every other setting (case_description,
 # segment length and count, output, forcing, resources) comes from the case.
 BUNDLE_KEYS = frozenset(
     {
