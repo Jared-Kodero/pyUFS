@@ -19,6 +19,7 @@ import tarfile
 import time
 from pathlib import Path
 
+from fv3_scheduler import scheduler
 from fv3_state import load_fv3_state, setup_logging
 from fv3_utils import SURFACE_TOOLS, parse_datetime
 
@@ -104,7 +105,7 @@ def finalize_run() -> None:
         / 86400
         for i in timed
     )
-    name = os.getenv("SLURM_JOB_NAME") or state.case_name
+    name = scheduler.get_jobname() or state.case_name
 
     log.info(
         "Case completed: %s",

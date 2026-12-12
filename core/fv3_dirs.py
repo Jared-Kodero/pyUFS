@@ -1,61 +1,18 @@
+"""Case directories: clearing what a segment rewrites and promoting RESTART to INPUT."""
+
 from __future__ import annotations
 
 import os
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from fv3_state import FV3State
+from fv3_state import CASE_SUBDIRS, FV3State
 
 
-def _env_path(name: str) -> Path | None:
-    """Path from an environment variable set by the launchers, or None.
+def configure_directories(state: FV3State) -> None:
+    state.fix_src = Path(os.path.expandvars(state.fix_src)).expanduser().absolute()
 
-    Reading at import must not fail where the job environment is absent (tools,
-    tests); a missing value surfaces where the path is used.
-    """
-    value = os.getenv(name)
-    return Path(value) if value else None
-
-
-# UFS_UTILS executables inside the preprocess image, used when ufs_bin_dir is unset.
-CONTAINER_UFS_BIN_DIR = Path("/UFS_UTILS/exec")
-
-env_paths = {
-    "fix_src": _env_path("FIX_SRC"),
-    "submit_dir": _env_path("SUBMIT_DIR"),
-    "case_dir": _env_path("CASE_DIR"),
-    "archive_dir": _env_path("ARCHIVE_DIR"),
-    "pyufs": Path(__file__).resolve().parent.parent,
-}
-env_paths["configs"] = env_paths["pyufs"] / "config"
-
-# Subdirectories of the case directory (None while CASE_DIR is unset).
-CASE_SUBDIRS = {
-    "tmp": "TMP",
-    "hist": "HIST",
-    "grid": "GRID",
-    "logs": "LOGS",
-    "fix": "FIXED",
-    "input": "INPUT",
-    "output": "OUTPUT",
-    "restarts": "RESTART",
-    "ic_data": "IC",
-    "bc_data": "BC",
-}
-case_paths = {
-    key: env_paths["case_dir"] / sub if env_paths["case_dir"] else None
-    for key, sub in CASE_SUBDIRS.items()
-}
-
-paths = {**env_paths, **case_paths}
-
-
-def configure_directories(state: FV3State) -> dict:
-    state = parse_dirs(state)
-
-    config_restart_dir(paths, state)
+    config_restart_dir(state)
 
     def _clear(path: Path) -> None:
         if not path.exists():
@@ -68,51 +25,48 @@ def configure_directories(state: FV3State) -> dict:
     if state.warm_start:
         # A resumed segment (case_continue.sh) clears nothing: HIST and RESTART
         # may hold the finished work of the failed segment.
-        if not state.get("resume_run"):
-            _clear(paths["restarts"])
-            _clear(paths["hist"])
+        if not state.resume_run:
+            _clear(state.restarts)
+            _clear(state.hist)
 
     else:
-        if any(Path(paths["output"]).glob("*.*_[0-9]*.nc")):
+        if any(state.output.glob("*.*_[0-9]*.nc")):
             raise RuntimeError(
-                f"{paths['output']} holds regridded output of earlier segments, which a cold "
+                f"{state.output} holds regridded output of earlier segments, which a cold "
                 + "start would delete. Run case_continue.sh to resume the case, or "
                 + "remove the case directory to start over."
             )
-        _clear(paths["output"])
-        _clear(paths["hist"])
-        _clear(paths["restarts"])
+        _clear(state.output)
+        _clear(state.hist)
+        _clear(state.restarts)
 
-    if int(state.get("restart_no", 0)) == 0:
+    if state.restart_no == 0:
         # A cold start writes INPUT afresh: from the generated ICs, or from an
         # external bundle copied in by fv3_external_ic. Without either, the
         # case's own INPUT holds the ICs and is kept.
-        external = state.get("model_input_dir")
+        external = state.model_input_dir
         in_place = not state.generate_ic_data and (
-            not external
-            or Path(external).resolve() == Path(paths["case_dir"]).resolve()
+            not external or Path(external).resolve() == state.case_dir.resolve()
         )
         if not in_place:
-            _clear(paths["input"])
-            _clear(paths["ic_data"] / "INPUT")
-            for archived_input in paths["ic_data"].glob("R*_INPUT"):
+            _clear(state.input)
+            _clear(state.ic_data / "INPUT")
+            for archived_input in state.ic_data.glob("R*_INPUT"):
                 _clear(archived_input)
-        elif (paths["input"] / "coupler.res").exists():
+        elif (state.input / "coupler.res").exists():
             # INPUT then holds a promoted restart: the coupler would start the
             # clock at its date while the atmosphere is cold started.
             raise RuntimeError(
-                f"{paths['input']} holds a model restart (coupler.res) from earlier "
+                f"{state.input} holds a model restart (coupler.res) from earlier "
                 + "segments; the cold-start inputs are archived in IC/INPUT. Restore "
                 + "them to INPUT, set model_input_dir, or set generate_ic_data: true."
             )
 
-    for d in case_paths.values():
-        d.mkdir(parents=True, exist_ok=True)
-
-    return paths
+    for name in CASE_SUBDIRS:
+        state[name].mkdir(parents=True, exist_ok=True)
 
 
-def config_restart_dir(paths: dict, params: FV3State) -> None:
+def config_restart_dir(state: FV3State) -> None:
     """
     Archive the previous INPUT directory and promote RESTART to INPUT
     for warm-start continuation runs.
@@ -122,19 +76,17 @@ def config_restart_dir(paths: dict, params: FV3State) -> None:
     - restart_no >= 2  -> IC/RXX_INPUT, where XXX = restart_no - 1
     """
 
-    if not params.get("warm_start") or int(params.get("restart_no", 0)) == 0:
+    if not state.warm_start or state.restart_no == 0:
         return
 
-    case_dir = Path(paths["case_dir"])
-    archive_dir = Path(paths["ic_data"])
+    archive_dir = state.ic_data
     archive_dir.mkdir(parents=True, exist_ok=True)
 
-    prev_input_data = Path(paths["input"])
-    prev_model_restart = Path(paths["restarts"])
-    curr_input_data = case_dir / "INPUT"
+    prev_input_data = state.input
+    prev_model_restart = state.restarts
+    curr_input_data = state.case_dir / "INPUT"
 
-    restart_no = int(params.restart_no)
-    archive_index = restart_no - 1
+    archive_index = state.restart_no - 1
 
     if archive_index == 0:
         prev_ic_data = archive_dir / "INPUT"
@@ -144,7 +96,7 @@ def config_restart_dir(paths: dict, params: FV3State) -> None:
     # A resumed segment (case_continue.sh) whose failed attempt already promoted
     # its restart: INPUT holds it, and IC/R<n>_INPUT the input it replaced.
     if (
-        params.get("resume_run")
+        state.resume_run
         and prev_ic_data.exists()
         and (curr_input_data / "coupler.res").exists()
     ):
@@ -209,21 +161,3 @@ def relink_static_inputs(initial_input: Path, input_dir: Path) -> None:
             target.symlink_to(os.readlink(f))
         else:
             target.symlink_to(os.path.relpath(f, start=input_dir))
-
-
-def parse_dirs(cfg: dict) -> dict:
-
-    dir_keys = (
-        "case_root",
-        "fix_src",
-        "shield_image",
-        "preprocess_image",
-        "containers_root",
-        "archive_root",
-    )
-
-    for k in dir_keys:
-        if cfg[k] is None:
-            continue
-        cfg[k] = str(Path(os.path.expandvars(cfg[k])).expanduser().absolute())
-    return cfg

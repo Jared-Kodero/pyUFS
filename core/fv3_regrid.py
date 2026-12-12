@@ -17,9 +17,14 @@ import numpy as np
 import xarray as xr
 import xesmf as xe
 from fv3_derived_vars import add_derived_vars
-from fv3_diag_files import load_variables, variables
+from fv3_diag_files import diag_handles, load_variables, variables
 from fv3_runtime import exit_code
-from fv3_state import load_fv3_state, save_fv3_state, setup_logging, update_walltime
+from fv3_state import (
+    load_fv3_state,
+    save_fv3_state,
+    setup_logging,
+    update_walltime,
+)
 from fv3_utils import cres_to_deg, hours_since
 
 warnings.filterwarnings("ignore")
@@ -708,7 +713,7 @@ def regrid_stream(
     ]
     dask.compute(
         *tasks,
-        scheduler=state.preprocess_dask_scheduler,
+        scheduler=state.dask_scheduler,
         num_workers=min(len(tasks), py_ncpus),
         chunksize=1,
     )
@@ -728,7 +733,7 @@ def regrid_stream(
         ds = without_static(post_process(ds, data_attrs, dim_attrs))
 
         case = state.get("case_description") or ""
-        description = state.get("description") or ""
+        description = state.tag
 
         ds.attrs = {
             "tile_type": name,
@@ -864,7 +869,7 @@ def regrid():
     start = time.time()
     load_variables()  # output names of the staged diag_table
     # remove spec and static files from the streams
-    handles = [h for h in state.diag_handles if "spec" not in h and "static" not in h]
+    handles = [h for h in diag_handles() if "spec" not in h and "static" not in h]
     if state.gtype in ("regional_gfdl", "regional_esg"):
         regrid_regional_tile(handles, state.c_res)
     else:
@@ -889,7 +894,6 @@ def regrid():
 
     if last:  # bookkeeping of the regridder is not archived with the state
         state.merged_files = []
-        state.diag_handles = []
 
     hours = hours_since(start)
     state.regrid_hours[state.restart_no] = round(hours, 2)

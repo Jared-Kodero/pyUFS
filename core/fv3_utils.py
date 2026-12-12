@@ -260,12 +260,16 @@ def open_yaml(path: Path | str) -> Any:
     return {} if data is None else data
 
 
+def _include_chain(stack: tuple[Path, ...]) -> str:
+    """The files that include the last file of ``stack``, innermost first, one per line."""
+    return "".join(f"\n\tincluded from {path}" for path in reversed(stack[:-1]))
+
+
 def resolve_includes(
     conf: dict,
     conf_path: Path | str,
     *,
-    stack: frozenset[Path] = frozenset(),
-    includes: list[str] | None = None,
+    stack: tuple[Path, ...] = (),
 ) -> dict:
     """Merge the files named by the ``include`` key of ``conf`` into it.
 
@@ -273,13 +277,12 @@ def resolve_includes(
     and taken relative to the directory of ``conf_path``; it may be nested.
     Keys of ``conf`` win over included keys. Two includes that set the same
     key to different values raise ValueError, as does a circular include. An
-    include that does not exist is skipped with a warning. ``conf`` itself is
-    not modified. The resolved path of every included file is appended to
-    ``includes`` when it is given.
+    include that does not exist raises ValueError. ``conf`` itself is
+    not modified.
     """
     conf = dict(conf)
     conf_path = Path(os.path.expandvars(str(conf_path))).expanduser().resolve()
-    stack |= {conf_path}
+    stack = (*stack, conf_path)
     include_paths = conf.pop("include", None)
     if isinstance(include_paths, str):
         include_paths = [include_paths]
@@ -290,16 +293,17 @@ def resolve_includes(
         include_path = (conf_path.parent / include_path).resolve()
 
         if include_path in stack:
-            raise ValueError(f"Circular include of {include_path} in {conf_path}")
-        if not include_path.exists():
-            log.warning(
-                "Include %s of %s does not exist; skipped", include_path, conf_path
+            raise ValueError(
+                f"{conf_path}: circular include of {include_path}"
+                + _include_chain(stack)
             )
-            continue
-        if includes is not None:
-            includes.append(str(include_path))
+        if not include_path.exists():
+            message = f"{conf_path}: include not found: {path}"
+            if str(include_path) != str(path):
+                message += f" (looked for {include_path})"
+            raise ValueError(message + _include_chain(stack))
         included = resolve_includes(
-            open_yaml(include_path) or {}, include_path, stack=stack, includes=includes
+            open_yaml(include_path) or {}, include_path, stack=stack
         )
         conflicts = [k for k in base.keys() & included.keys() if base[k] != included[k]]
         if conflicts:
@@ -312,14 +316,12 @@ def resolve_includes(
 
 def load_config(
     path: Path | str,
-    includes: list[str] | None = None,
     defaults: Path | str | None = None,
 ) -> dict:
     """Read a configuration file and resolve its includes; keys that are unset are
     then filled from the file ``defaults`` when it is given.
 
-    The resolved paths of the included files are appended to ``includes`` when it
-    is given. Raises TypeError when the file is not a mapping at the top level.
+    Raises TypeError when the file is not a mapping at the top level.
     """
     path = Path(path)
     conf = open_yaml(path) or {}
@@ -327,7 +329,7 @@ def load_config(
         raise TypeError(
             f"Bad YAML file: {path}\nthe top level must be a mapping of keys to values"
         )
-    conf = resolve_includes(conf, path, includes=includes)
+    conf = resolve_includes(conf, path)
     if defaults is not None:
         for key, value in load_config(defaults).items():
             if conf.get(key) is None and value is not None:
@@ -590,21 +592,13 @@ def hours_since(epoch: float | str) -> float:
 
 def runtime_env_vars() -> dict[str, object]:
     """Read scheduler and case metadata from the runtime environment."""
-    case_name = os.getenv("CASE_NAME")
-
-    values: dict[str, object] = {
-        "case_name": case_name,
+    values = {
+        "case_name": os.getenv("CASE_NAME"),
         "n_cpus": int(os.getenv("CASE_NTASKS", "0")),
         "n_nodes": int(os.getenv("CASE_NNODES", "1")),
-        "ensemble_id": int(os.getenv("CASE_ENSEMBLE_ID", "0")),
         "n_ensembles": int(os.getenv("CASE_ENSEMBLES", "0")),
-        "multi_node": bool(int(os.getenv("CASE_MULTI_NODE_FLAG", "0"))),
         "resubmit": int(os.getenv("CASE_RESUBMIT_MAX", "0")),
-        "resubmit_idx": int(os.getenv("CASE_RESUBMIT_INDEX", "0")),
-        "resume_run": bool(int(os.getenv("CASE_CONTINUE_RUN", "0"))),
-        "python": os.getenv("PYUFS_PYTHON") or None,
     }
-
     return {key: value for key, value in values.items() if value is not None}
 
 

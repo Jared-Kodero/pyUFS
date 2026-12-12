@@ -32,14 +32,13 @@ CONFIGS = {
 }
 
 
-def load(path: Path, includes: list[str] | None = None) -> dict[str, dict]:
+def load(path: Path) -> dict[str, dict]:
     """Read the plugins file into ``{plugin: settings}`` with the defaults filled in,
     the form stored in state.plugins. A section ``true`` enables a plugin with its
     defaults; null, false and empty sections are dropped. An unknown plugin or setting
-    stops the run. The resolved paths of the files it includes are appended to
-    ``includes`` when it is given."""
+    stops the run."""
     plugins = {}
-    for name, settings in load_config(path, includes=includes).items():
+    for name, settings in load_config(path).items():
         if name not in CONFIGS:
             message = f"Unknown plugin `{name}` in {path}. Known: {tuple(CONFIGS)}."
             if match := get_close_matches(name, CONFIGS, n=1):

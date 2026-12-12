@@ -132,7 +132,7 @@ def run_add_lakefrac(
     tasks = [dask.delayed(_run_lakefrac)(*a) for a in args]
     dask.compute(
         *tasks,
-        scheduler=state.preprocess_dask_scheduler,
+        scheduler=state.dask_scheduler,
         num_workers=len(args),
         chunksize=1,
     )

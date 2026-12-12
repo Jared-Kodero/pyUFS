@@ -121,7 +121,6 @@ def set_single_grid_pes(ntiles: int) -> None:
     total_pes = min(table, key=lambda total: (table[total][0], total))
 
     state.grid_pes = [total_pes]
-    state.total_pes = total_pes
     apply_layouts([total_pes // ntiles])
 
 
@@ -152,7 +151,6 @@ def check_user_define_pes() -> bool:
         return False
 
     state.grid_pes = grid_pes
-    state.total_pes = sum(grid_pes)
 
     apply_layouts(
         [p // d for p, d in zip(grid_pes, [6, *([1] * state.n_nests)])], min_edge=NG
@@ -182,7 +180,6 @@ def calc_nest_pes() -> None:
     final_pes = allocate_pes(grids, state.n_cpus)
 
     state.grid_pes = final_pes
-    state.total_pes = sum(final_pes)
     apply_layouts([pes // nt for pes, nt in zip(final_pes, ntiles)])
 
     save_fv3_state()

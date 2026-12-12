@@ -106,7 +106,7 @@ def _mosaic_for_nest(c_res: int, out_dir: Path, make_solo_mosaic: str, log_file:
     tasks = [dask.delayed(_mosaic_for_i_nest)(*a) for a in args]
     dask.compute(
         *tasks,
-        scheduler=state.preprocess_dask_scheduler,
+        scheduler=state.dask_scheduler,
         num_workers=len(args),
         chunksize=1,
     )

@@ -5,7 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from fv3_paths import paths
+from fv3_scheduler import scheduler
 from fv3_state import state
 from fv3_update_fix import ensure_fix_file, missing_message
 from fv3_utils import (
@@ -36,7 +36,7 @@ def log_release() -> dict[str, str | None]:
     """
     branch = "unknown"
     try:
-        head = (Path(paths["pyufs"]) / ".git" / "HEAD").read_text().strip()
+        head = (state.pyufs / ".git" / "HEAD").read_text().strip()
         if head.startswith("ref:"):
             branch = head.removeprefix("ref: refs/heads/")
         else:
@@ -45,8 +45,8 @@ def log_release() -> dict[str, str | None]:
         pass
 
     config = load_config(
-        Path(paths["submit_dir"]) / "run_config.yaml",
-        defaults=Path(paths["configs"]) / "run_config.yaml",
+        state.submit_dir / "run_config.yaml",
+        defaults=state.configs / "run_config.yaml",
     )
     if config.get("preprocess_use_container"):
         image = config.get("preprocess_image")
@@ -109,8 +109,8 @@ STAGED_RECORD = ".grid_settings.yaml"
 
 def _grid_settings(keys: tuple = OROGRAPHY_KEYS) -> dict:
     cfg = load_config(
-        Path(paths["submit_dir"]) / "run_config.yaml",
-        defaults=Path(paths["configs"]) / "run_config.yaml",
+        state.submit_dir / "run_config.yaml",
+        defaults=state.configs / "run_config.yaml",
     )
     settings = {k: to_builtin(cfg.get(k)) for k in keys}
     if "c_res" in settings:
@@ -172,22 +172,12 @@ def stage_for_reuse(src_dir: Path, mod_dir: Path, keys: tuple = GRID_KEYS) -> No
 # MPI launch
 
 
-# Flags of every srun launch of an MPI program; the rank count follows as `-n N`.
-SRUN = [
-    "srun",
-    "--mpi=pmix",
-    "--distribution=block:block",
-    "--cpu-bind=cores",
-    "--ntasks-per-core=1",
-    "--kill-on-bad-exit=1",
-]
-
-
 def get_launcher(n_procs: int, serial: bool = False) -> list:
     """Command prefix for the preprocessing executables.
 
-    Native preprocessing (preprocess_use_container false) runs MPI steps as srun steps of
-    the Slurm allocation, so Slurm places them on any node of the job. In the container
+    Native preprocessing (preprocess_use_container false) launches MPI steps with the
+    launcher of the scheduler (scheduler.get_launcher): srun steps of the Slurm
+    allocation, which Slurm places on any node of the job, or mpiexec under PBS. In the container
     the MPI steps use mpirun on this node: the rank count follows the CPUs visible to
     the process, which can exceed the Slurm task slots (n_cpus_per_task > 1), so
     oversubscription is allowed; Open MPI then does not bind ranks to cores.
@@ -207,7 +197,7 @@ def get_launcher(n_procs: int, serial: bool = False) -> list:
             "--host",
             f"localhost:{n_procs}",
         ]
-    return [*SRUN, "-n", str(n_procs)]
+    return scheduler.get_launcher(n_procs, state.mpi_launcher)
 
 
 # Fix files
@@ -220,7 +210,7 @@ def fix_file(rel: str, required: bool = True) -> Path | None:
     Raises FileNotFoundError when a required file is unavailable locally and
     remotely; returns None for an optional one.
     """
-    return ensure_fix_file(paths["fix_src"], rel, required=required)
+    return ensure_fix_file(state.fix_src, rel, required=required)
 
 
 def require_fix_files(files: list[Path]) -> None:
@@ -230,7 +220,7 @@ def require_fix_files(files: list[Path]) -> None:
     outside fix_src (for example executables) cannot be fetched and are
     reported directly.
     """
-    fix_src = Path(paths["fix_src"])
+    fix_src = Path(state.fix_src)
     unresolved = []
     for f in files:
         if Path(f).exists():
@@ -252,7 +242,7 @@ def require_fix_files(files: list[Path]) -> None:
 
 def exit_code(code: int = 0) -> None:
     """Write the exit code to a file in the case directory"""
-    (paths["case_dir"] / "exit_code").write_text(str(code))
+    (state.case_dir / "exit_code").write_text(str(code))
 
 
 sys.excepthook = handle_errors
