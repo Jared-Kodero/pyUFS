@@ -3,7 +3,7 @@ include: null # Additional run configuration files to include; can be a string o
 
 # 0. Job environment
 # Paths expand variables such as $USER and $HOME. Site keys are null here: include a site file
-# from config/site/ (include: /path/to/pyUFS/config/site/oscar.yaml) or set them in the case.
+# from config/site/ (include: $PYUFS_DIR/config/site/oscar.yaml) or set them in the case.
 fix_src: null # str, required: writable static-data directory; missing files are downloaded here.
 case_root: null # str, required: case and run directory (<parent>/<case_name>); use scratch or a shared path to keep cases.
 archive_root: null # str, required when archive_data is true: archive base directory.

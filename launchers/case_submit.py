@@ -315,7 +315,7 @@ def get_config():
     required = ["fix_src", "case_root"] + ["archive_root"] * bool(cfg["archive_data"])
     if missing := [key for key in required if not cfg[key]]:
         logger.error(
-            "%s not set: include a site file (include: /path/to/pyUFS/config/site/oscar.yaml) "
+            "%s not set: include a site file (include: $PYUFS_DIR/config/site/oscar.yaml) "
             "or set it in run_config.yaml",
             ", ".join(missing),
         )

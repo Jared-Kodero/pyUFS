@@ -24,7 +24,7 @@ ufs_bin_dir: /path/to/bin/preprocessing
 Site settings (`fix_src`, `case_root`, `archive_root`, `shield_exe`, `ufs_bin_dir`, the container paths, `modules` and `partition`) are empty in `config/run_config.yaml`. Include the file of your site from `config/site/` in each case, or set the keys in the case:
 
 ```yaml
-include: /path/to/pyUFS/config/site/oscar.yaml   # Oscar; config/site/pbs.yaml is a template
+include: $PYUFS_DIR/config/site/oscar.yaml   # Oscar; config/site/pbs.yaml is a template
 # or, on another system:
 fix_src: /path/to/fix
 case_root: /scratch/$USER/gfdl_shield

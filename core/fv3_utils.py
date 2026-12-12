@@ -30,6 +30,10 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("PREPROCESS")
 
+# $PYUFS_DIR, the checkout, can be used in config paths (for example in include:).
+# The launchers export it to the jobs; this sets it for the submission scripts.
+os.environ.setdefault("PYUFS_DIR", str(Path(__file__).resolve().parent.parent))
+
 
 # Error handling
 
@@ -275,7 +279,8 @@ def resolve_includes(
 
     ``include`` is a path or a list of paths, expanded for ``$VARS`` and ``~``
     and taken relative to the directory of ``conf_path``; it may be nested.
-    Keys of ``conf`` win over included keys. Two includes that set the same
+    Non-null keys of ``conf`` win over included keys; a null key keeps the included
+    value. Two includes that set the same
     key to different values raise ValueError, as does a circular include. An
     include that does not exist raises ValueError. ``conf`` itself is
     not modified.
@@ -311,7 +316,9 @@ def resolve_includes(
                 f"Key(s) {conflicts} in {include_path} are already set by an earlier include of {conf_path}"
             )
         base.update(included)
-    return base | conf
+    # A null key (``fix_src: null`` in the defaults) is unset: it does not hide the
+    # value of an include.
+    return base | {k: v for k, v in conf.items() if v is not None or k not in base}
 
 
 def load_config(
