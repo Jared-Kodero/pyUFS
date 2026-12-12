@@ -1,0 +1,15 @@
+# Site settings for a PBS Pro cluster, to include from a case:
+#   include: /path/to/pyUFS/config/site/pbs.yaml  (a copy with your values)
+# A template: replace every value that is marked, and check the modules with
+# `module avail`. They must be the ones SHiELD and UFS_UTILS were built with.
+scheduler: pbs
+partition: main # PBS queue
+account: PROJECT_CODE # project charged by qsub -A
+walltime: 12
+mpi_launcher: null # null: mpiexec. For a fixed rank count per node, e.g. "mpiexec -ppn 128".
+modules: [] # modules of the SHiELD and UFS_UTILS builds
+# fix_src: /path/to/fix
+# case_root: /path/to/scratch/gfdl_shield
+# archive_root: /path/to/archive
+# shield_exe: /path/to/shield.x
+# ufs_bin_dir: /path/to/preprocessing

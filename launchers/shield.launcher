@@ -7,7 +7,7 @@ export OMP_DYNAMIC=FALSE
 
 cd __CASE_DIR__
 
-__LAUNCHER__ __TOTAL_PES__ __EXECUTABLE__ > __LOG_FILE__ 2>&1
+__LAUNCHER__ __EXECUTABLE__ > __LOG_FILE__ 2>&1
 exit_code=$?
 echo "$exit_code" > __EXIT_CODE_FILE__
 exit "$exit_code"

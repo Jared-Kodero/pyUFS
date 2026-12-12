@@ -7,7 +7,7 @@ n_cpus: 144
 partition: batch
 n_cpus_per_task: 1
 
-description: test monthly validation
+case_description: test monthly validation
 archive_data: false # Tests do not archive outputs
 init_datetime: "2023070100Z"
 run_length: 2

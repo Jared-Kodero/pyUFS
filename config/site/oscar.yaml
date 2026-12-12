@@ -1,0 +1,15 @@
+# Site settings for Oscar (Brown University), to include from a case:
+#   include: /oscar/data/deeps/shared/gfdl_shield/pyUFS/config/site/oscar.yaml
+# Keys set in the case's run_config.yaml win over these. Oscar needs no account.
+scheduler: slurm
+fix_src: /oscar/data/deeps/shared/gfdl_shield/pyUFS/fix
+case_root: /jobtmp/$USER/gfdl_shield
+archive_root: $HOME/data/$USER/data/models/gfdl_shield/archive
+ufs_bin_dir: /oscar/data/deeps/shared/gfdl_shield/bin/preprocessing
+shield_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/shield.sif
+preprocess_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/preprocess.sif
+containers_root: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers
+container_bindpath: ["/oscar", "/sss", "/users", "/jobtmp"]
+modules: ["hpcx-mpi", "netcdf-mpi", "libyaml"]
+shield_exe: /oscar/data/deeps/shared/gfdl_shield/pyUFS/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
+partition: batch

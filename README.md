@@ -1,6 +1,6 @@
 # pyUFS
 
-Run GFDL SHiELD on SLURM clusters (such as Oscar): grid and IC generation, model run, lat-lon regridding, restarts, ensembles and archiving. One `run_config.yaml` per case.
+Run GFDL SHiELD on Slurm or PBS Pro clusters (such as Oscar or Derecho), or on a single machine: grid and IC generation, model run, lat-lon regridding, restarts, ensembles and archiving. One `run_config.yaml` per case.
 
 All keys and defaults: [`config/run_config.yaml`](config/run_config.yaml). Details: [`docs/internals.md`](docs/internals.md).
 
@@ -21,13 +21,17 @@ shield_exe: /path/to/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 ufs_bin_dir: /path/to/bin/preprocessing
 ```
 
-Outside the lab, also set:
+Site settings (`fix_src`, `case_root`, `archive_root`, `shield_exe`, `ufs_bin_dir`, the container paths, `modules` and `partition`) are empty in `config/run_config.yaml`. Include the file of your site from `config/site/` in each case, or set the keys in the case:
 
 ```yaml
+include: /path/to/pyUFS/config/site/oscar.yaml   # Oscar; config/site/pbs.yaml is a template
+# or, on another system:
 fix_src: /path/to/fix
 case_root: /scratch/$USER/gfdl_shield
 archive_root: $HOME/archive
 ```
+
+`fix_src`, `case_root` and, when `archive_data` is true, `archive_root` must be set; submission stops with a message otherwise. Keys in the case win over the included file.
 
 ## 2. First case
 
@@ -49,14 +53,14 @@ shield_exe: /path/to/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 n_nodes: 2
 n_cpus: 96
 walltime: 12                   # hours per job
-sbatch_options: "--account=myproj"
+submit_options: "--account=myproj"   # extra sbatch flags, e.g. --qos, --mail-user, --reservation
 ```
 
 Share settings between cases:
 
 ```yaml
 # ~/cases/test/run_config.yaml
-include: ../common/oscar.yaml   # its keys apply unless set here
+include: ../common/site.yaml   # its keys apply unless set here
 c_res: C192
 ```
 
@@ -429,6 +433,39 @@ export UFS_PY_FIX_REMOTE=0                       # no fix downloads (before subm
 ```
 
 Fix the cause, then `case_continue.sh`.
+
+## 15. Schedulers
+
+`scheduler` selects how a case is submitted: `slurm` (default), `pbs` or `none` (no scheduler, for a laptop or workstation). Site paths and modules go in an included site file (`config/site/`); how each scheduler translates the keys is in [docs/internals.md](docs/internals.md#schedulers).
+
+```yaml
+# Slurm (default)
+scheduler: slurm
+partition: batch
+account: null                   # --account, if the site needs one
+n_nodes: 2
+n_cpus: 96
+```
+
+```yaml
+# PBS Pro, e.g. NCAR Derecho (config/site/pbs.yaml)
+scheduler: pbs
+partition: main                 # queue
+account: PROJECT_CODE
+n_nodes: 2
+n_cpus: 256                     # 128 tasks per node
+mpi_launcher: "mpiexec -ppn 128"   # optional; the default is mpiexec
+```
+
+```yaml
+# No scheduler: starts the job on this machine
+scheduler: none
+n_nodes: 1                      # required
+n_cpus: 6                       # MPI tasks: a multiple of 6 for a global grid, at most the cores of the machine
+mpi_launcher: "mpiexec --oversubscribe"   # Open MPI only
+```
+
+To build SHiELD for a scheduler other than Slurm, set `LAUNCHER`, for example `LAUNCHER=mpiexec ./setup_all.sh --all`.
 
 ## References
 

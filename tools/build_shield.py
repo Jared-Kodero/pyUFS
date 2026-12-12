@@ -156,7 +156,7 @@ export CC=mpicc
 export CXX=mpicxx
 export LD=mpif90
 export TEMPLATE=site/gnu.mk
-export LAUNCHER="srun --mpi=pmix"
+export LAUNCHER="${{LAUNCHER:-srun --mpi=pmix}}"
 export AVX_LEVEL={shlex.quote(avx_level)}
 
 echo -e ' '

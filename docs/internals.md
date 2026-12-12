@@ -7,15 +7,37 @@ Reference material behind the [README](../README.md). Defaults and accepted keys
 ```
 case_submit.sh               requires envs/pyufs and runs with its Python
   -> launchers/case_submit.py   validates run_config.yaml, fills defaults, sets CASE_* variables
-  -> launchers/sbatch.sh        turns CASE_* into sbatch flags
+  -> launchers/schedulers/<scheduler>   turns CASE_* into the flags of sbatch or qsub, or a start on this machine (`none`)
   -> launchers/case_run.sh      the job: preprocess, SHiELD, regrid, finalize, resubmit
 ```
 
 `case_submit.sh` and `case_continue.sh` run with the Python of `envs/pyufs` (created by `setup_all.sh`), which is required in both native and container mode. Relative paths resolve from the submission directory; `~` and environment variables are expanded. Jobs are named `<parent>.<case>` (`.MEMnn` for ensemble members). `case_root` and `archive_root` are created when missing. The run directory `<case_root>/<parent>/<case>` must not contain the submission directory.
 
+## Schedulers
+
+`case_submit.py` exports `scheduler` as `CASE_SCHEDULER` and runs `launchers/schedulers/<scheduler>`; `case_run.sh` sources the same script to submit later segments. The script maps the `CASE_*` variables (listed in `launchers/case_submit.py`) to scheduler flags, submits `case_run.sh` and sets `JOB_ID`.
+
+| `scheduler` | Submits with | MPI launch |
+|---|---|---|
+| `slurm` (default) | `sbatch` | `srun --mpi=pmix ...` |
+| `pbs` | `qsub` | `mpiexec` |
+| `none` | `setsid` (detached process) | `mpiexec` |
+
+In the job, `core/fv3_scheduler.py` supplies the job name and `scheduler.get_launcher(n_procs, mpi_launcher)`. `mpi_launcher` replaces the default launch prefix for the preprocessing programs and the SHiELD run script; `-n N` is appended.
+
+Except for `none`, `n_nodes`, `n_cpus`, `n_cpus_per_task`, `walltime`, `partition` (Slurm partition or PBS queue), `account` and `submit_options` apply to every scheduler. `submit_options` is passed unchanged to `sbatch` or `qsub`. `job_mem_gb` and `exclusive_node` apply to `slurm` and `pbs`. Resubmitted segments reuse the first walltime.
+
+**PBS Pro.** `select=<n_nodes>:ncpus=<tasks per node * n_cpus_per_task>:mpiprocs=<tasks per node>:ompthreads=<n_cpus_per_task>`, plus `:mem=<n>gb` from `job_mem_gb` and `constraint_node` as written (e.g. `ngpus=4`). `exclusive_node` adds `-l place=excl`. The job uses `-V`.
+
+**None.** The job runs in a new session and its process ID is printed; follow the log with `tail -f shield_driver.log`. `n_nodes` must be 1, and the machine needs at least 6 CPUs. `partition`, `account`, `job_mem_gb`, `exclusive_node`, `constraint_node` and `submit_options` are ignored; `walltime` is not enforced. Ensemble members and the next segment start immediately on submission, so run members one at a time (`run_ensembles`) on a small machine. SHiELD and UFS_UTILS must be built locally (`shield_exe`, `ufs_bin_dir`) and MPI must be on the PATH. `setsid` is part of util-linux; on macOS install it with `brew install util-linux`. `scheduler: null` is rejected; write `none` as a string.
+
+**Building SHiELD.** `tools/build_shield.py` runs `setup_all.sh` with `LAUNCHER` (default `srun --mpi=pmix`). Set it for other schedulers, e.g. `LAUNCHER=mpiexec`.
+
+**Adding a scheduler.** Add `launchers/schedulers/<name>` modeled on `slurm` (executed for the first segment, sourced for later ones), then an entry in `SCHEDULERS` in `core/fv3_scheduler.py` with the job-name variable and default MPI launch prefix.
+
 ## Includes
 
-A `run_config.yaml` or plugins file can pull in shared settings with `include: path` or a list of paths, relative to its own directory. Its own keys take precedence, and two included files that set the same key to different values are an error. The cold start records the resolved path of every included file in `state.yaml` under `run_config_includes` and `plugins_config_includes`. An include that does not exist is skipped with a warning and not recorded.
+A `run_config.yaml` or plugins file can pull in shared settings with `include: path` or a list of paths, relative to its own directory. Its own keys take precedence, and two included files that set the same key to different values are an error. An include that does not exist is an error, and the message names the including file and the chain of includes.
 
 ## SHiELD releases
 
@@ -35,7 +57,7 @@ Use `dt_cpld` in `run_config.yaml` for either release; pyUFS writes `dt_ocean` f
 | --- | --- |
 | `shield_use_container: false` | Native SHiELD from `shield_exe`; required for multiple nodes. |
 | `shield_use_container: true` | SHiELD from `shield_image`; single node only. |
-| `preprocess_use_container: false` | Native UFS_UTILS from `ufs_bin_dir` with `envs/pyufs`; MPI programs run as SLURM steps. |
+| `preprocess_use_container: false` | Native UFS_UTILS from `ufs_bin_dir` with `envs/pyufs`; MPI programs run with the launcher of the scheduler (`srun` under Slurm, `mpiexec` otherwise); `mpi_launcher` overrides the prefix. |
 | `preprocess_use_container: true` | UFS_UTILS from `preprocess_image`; the Python stages run `envs/pyufs` inside it. |
 
 A path key is required and checked only when its switch is `false`. A null value takes the repository default (`false`). Host `modules` (default `hpcx-mpi`, `netcdf-mpi`, `libyaml`) are loaded for native execution. In container mode every `container_bindpath` entry must exist on the compute nodes, and the entries must cover the pyUFS directory and the resolved `envs/pyufs`. The images are pulled as published, and the host environment is run unactivated, so its `bin` is not on `PATH` and `mpirun` is the one of the image. `tools/install_images.sh` pins image tags with `SHIELD_TAG` and `PREPROCESS_TAG`, pulls again with `FORCE=1`, and writes a manifest of sources and checksums to `$CONTAINERS_DIR/manifest/`.
@@ -108,7 +130,7 @@ With `archive_data: true`, `core/fv3_finalize_run.py` runs after the regrid of t
 
 Each job appends to `<logfile>.log` in the submission directory as `time - STAGE - LEVEL - message`, with times in UTC (`Z`) and segments numbered `n/N-1` from 0. The cold start logs the pyUFS branch and the UFS_UTILS, SHiELD and Python versions, then the case, paths, job, grid and segment dates; each later stage logs its duration. `launchers/shield_hook` (`core/fv3_shield_hook.py`) logs SHiELD before (`0`) and after (`-1`) the model: the segment dates, then the run time with SYPD and CHSY, or the exit code and the SHiELD log to read.
 
-In `state.yaml`, the per-segment lists `job_id`, `attempt`, `start_time`, `model_start_time`, `model_end_time`, `exit_code`, `preprocess_hours`, `shield_run_hours`, `regrid_hours`, `used_walltime` and `sypd` hold one entry per segment (latest attempt, `null` until reached). `state.yaml` files of earlier versions are not read.
+In `state.yaml`, the per-segment lists `preprocess_hours`, `shield_run_hours`, `regrid_hours`, `used_walltime` and `sypd` hold one entry per segment (latest attempt, `null` until reached). Values that follow from other keys are not stored but are available on the state: `total_restarts` (`resubmit + 1`), `total_pes` (the sum of `grid_pes`), `total_run_hours`, `forecast_length`, `model_start_time` and `model_end_time` (the model dates of each segment, `YYYYMMDDHHZ`) and `tag` (`<init_datetime>_<case_name>`, which titles the outputs). `case_description` is the text of `run_config.yaml`. Values that belong to one job, not to the case, are not in `state.yaml`: the segment index, the resume flag, the multi-node flag and the ensemble member number come from the environment the launchers set and are properties of the state in `core/fv3_state.py` (`state.restart_index`, `state.resume_run`, `state.multi_node`, `state.ensemble_id`), as is the dask scheduler of the preprocessing (`state.dask_scheduler`).
 
 ## Ensembles
 
