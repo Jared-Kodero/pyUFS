@@ -21,7 +21,7 @@ from fv3_plot_grid import plot_grid
 from fv3_regional_bc import BC_INTERVAL_HOURS
 from fv3_restart_driver import restart_driver, stage_restart
 from fv3_runscripts import gen_shield_run_sh
-from fv3_runtime import log, log_release
+from fv3_runtime import log, log_release, release_info
 from fv3_scheduler import scheduler
 from fv3_state import (
     record_segment_start,
@@ -32,6 +32,7 @@ from fv3_utils import (
     SURFACE_TOOLS,
     cres_to_deg,
     dump_yaml,
+    format_duration,
     hours_since,
     load_config,
     load_tool_config,
@@ -63,7 +64,7 @@ def _log_initial_state(
     plugins_path: Path | None, tool_configs: dict[str, dict]
 ) -> None:
     if state.generate_ic_data:
-        mode = "cold start, generating grid and initial conditions"
+        mode = "cold start, grid and initial conditions generated"
     elif state.model_input_dir:
         mode = "cold start, grid and initial conditions from model_input_dir"
     else:
@@ -75,9 +76,10 @@ def _log_initial_state(
     log.info("Description: %s", state.tag)
     log.info("Mode: %s", mode)
     if state.ensemble_run:
-        log.info("Ensemble member: %s", f"{state.ensemble_id}/{state.n_ensembles}")
+        log.info("Ensemble member: %s of %s", state.ensemble_id, state.n_ensembles)
+    log_release()
 
-    log.info("Configuration file: %s", state.submit_dir / "run_config.yaml")
+    log.info("Config file: %s", state.submit_dir / "run_config.yaml")
     log.info("Plugins file: %s", plugins_path or "none")
     # Labels end in file, directory or executable; files, then directories, then executables.
     log.info("Submit directory: %s", state.submit_dir)
@@ -86,15 +88,15 @@ def _log_initial_state(
     if state.archive_data:
         log.info("Archive directory: %s", state.archive_dir)
     else:
-        log.info("Archive directory: none (archive_data is false)")
+        log.info("Archive directory: none, archive_data is false")
     log.info("Model input directory: %s", state.model_input_dir or "none")
     log.info("Fix directory: %s", state.fix_src)
     if state.preprocess_use_container:
-        log.info("UFS_UTILS directory: %s", f"container image ({state.ufs_bin_dir})")
+        log.info("UFS_UTILS directory: container image, %s", state.ufs_bin_dir)
     else:
         log.info("UFS_UTILS directory: %s", state.ufs_bin_dir)
     if state.shield_use_container:
-        log.info("SHiELD executable: container image (SHiELD)")
+        log.info("SHiELD executable: container image")
     else:
         log.info("SHiELD executable: %s", state.shield_exe)
     log.info("Python executable: %s", os.getenv("PYUFS_PYTHON"))
@@ -103,34 +105,39 @@ def _log_initial_state(
         if settings.get(key):
             path = Path(settings[key])
             modified = pd.Timestamp(path.stat().st_mtime, unit="s")
-            log.info("%s: %s", label, f"{path} ({modified:%Y-%m-%d})")
+            log.info("%s: %s", label, path)
+            log.info("%s modified: %s", label, f"{modified:%Y-%m-%d}")
 
-    log.info(
-        "Job: %s",
-        f"partition {state.partition}, {state.n_nodes} nodes, {state.n_cpus} tasks, "
-        + f"{state.n_cpus_per_task} CPU per task, walltime {state.walltime} h",
-    )
-    log.info(
-        "Grid: %s",
-        f"{state.gtype}, C{state.c_res} ({state.res_km[0]:.2f} km), {state.levels} levels",
-    )
+    log.info("Scheduler: %s", state.scheduler)
+    log.info("Partition: %s", state.partition or "scheduler default")
+    log.info("Nodes: %s", state.n_nodes)
+    log.info("MPI tasks: %s", state.n_cpus)
+    log.info("CPUs per task: %s", state.n_cpus_per_task)
+    log.info("Walltime per segment: %s h", state.walltime)
+    if state.mpi_launcher:
+        log.info("MPI launcher: %s", state.mpi_launcher)
+
+    log.info("Grid type: %s", state.gtype)
+    log.info("Global cubed-sphere resolution: C%s", state.c_res)
+    log.info("Global resolution: %.2f km", state.res_km[0])
     if state.gtype == "nest":
+        log.info("Number of nests: %s", state.n_nests)
         for message in nest_info:
             log.info(message)
-        log.info("Number of nests: %s", state.n_nests)
-        log.info("Refinement ratio: %s", state.refine_ratio)
     if state.gtype != "uniform":
-        log.info("Target: %s", f"lon {state.target_lon}, lat {state.target_lat}")
+        log.info("Target longitude: %s", state.target_lon)
+        log.info("Target latitude: %s", state.target_lat)
+    log.info("Vertical levels: %s", state.levels)
 
     cycle = state.init_datetime - pd.Timedelta(hours=state.forecast_hour)
-    log.info("IC cycle: %s", f"{cycle:%Y-%m-%d %HZ} (f{state.forecast_hour:03d})")
-    log.info("Model start: %s", f"{state.init_datetime:%Y-%m-%d %HZ}")
     end = parse_datetime(state.model_end_time[-1], cycle=False)
-    log.info(
-        "Segments: %s",
-        f"{state.total_restarts} x {state.run_length} {state.run_length_units}, "
-        + f"total {state.forecast_length}, ending {end:%Y-%m-%d %HZ}",
-    )
+    log.info("Init time: %s", f"{cycle:%Y-%m-%d %HZ}")
+    log.info("Forecast hour: %s", state.forecast_hour)
+    log.info("Model start: %s", f"{state.init_datetime:%Y-%m-%d %HZ}")
+    log.info("Model end: %s", f"{end:%Y-%m-%d %HZ}")
+    log.info("Segments: %s", state.total_restarts)
+    log.info("Segment length: %s %s", state.run_length, state.run_length_units)
+    log.info("Total length: %s", state.forecast_length)
 
 
 def validate_pyufs_options() -> dict[str, dict]:
@@ -192,7 +199,7 @@ def validate_pyufs_options() -> dict[str, dict]:
 
 
 def _load_initial_state() -> None:
-    release = log_release()
+    release = release_info()
     runtime_env = runtime_env_vars()
     runtime_config_path = state.submit_dir / "run_config.yaml"
     merged_config = load_config(
@@ -330,8 +337,6 @@ def init_driver() -> None:
     if not state.generate_ic_data:
         init_external_ic()
     else:
-        log.info("Generating grid and initial conditions")
-
         run_driver(
             c_res=state.c_res,
             gtype=state.gtype,
@@ -368,22 +373,25 @@ def init_driver() -> None:
         run_surface_cycle()
         run_cpld_gridgen()
         ensemble_config()
-        log.info("Plotting grid")
+        log.debug("Plotting grid")
         plot_grid()
 
-        log.info("Generated grid and initial conditions")
+        log.info(
+            "Grid and initial conditions generated in %s",
+            format_duration(hours_since(os.environ["SESSION_START_TIME"])),
+        )
         if state.preprocess_only:
             preprocess_only()
             save_fv3_state()
             return
 
-    log.info("Computing domain decomposition")
+    log.debug("Computing domain decomposition")
     calc_cpu_alloc(state.grid)
     create_namelists()
     if state.plugins:
-        log.info("Applying plugins: %s", ", ".join(state.plugins))
+        log.info("Plugins: %s", ", ".join(state.plugins))
     fv3_plugins.apply_plugins()
-    log.info("Staging diag, field and data tables")
+    log.debug("Staging diag, field and data tables")
     update_table_files()
     update_fixed_files()
     gen_shield_run_sh()
@@ -391,18 +399,7 @@ def init_driver() -> None:
     hours = hours_since(os.environ["SESSION_START_TIME"])
     state.preprocess_hours[0] = round(hours, 2)
     save_fv3_state()
-    log.info(
-        "Time step: %s",
-        f"dt_atmos {state.dt_atmos} s, k_split {','.join(map(str, state.k_split))}, "
-        + f"n_split {','.join(map(str, state.n_split))}",
-    )
-    log.info(
-        "Decomposition: %s",
-        f"{state.total_pes} PEs, layout {', '.join(f'{x}x{y}' for x, y in state.layout)}, "
-        + f"io_layout {', '.join(f'{x}x{y}' for x, y in state.io_layout)}, "
-        + f"blocksize {','.join(map(str, state.blocksize))}",
-    )
-    log.info("Preprocessing finished in %.2f h", hours)
+    log.info("Preprocessing done in %s", format_duration(hours))
 
     if restart_dir:
         stage_restart(Path(restart_dir), Path(restart_state))

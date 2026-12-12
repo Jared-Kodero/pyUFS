@@ -15,35 +15,32 @@ from fv3_state import (
     setup_logging,
     state,
 )
-from fv3_utils import hours_since, parse_datetime
+from fv3_utils import format_duration, hours_since, parse_datetime
 
 log = logging.getLogger("SHIELD")
 
 
 def main(step: str) -> None:
     n = state.restart_no
-    label = f"Segment {n}/{state.total_restarts - 1}" if state.resubmit else "Run"
+    label = state.segment_label
     begin = parse_datetime(state.model_start_time[n], cycle=False)
     end = parse_datetime(state.model_end_time[n], cycle=False)
 
     if step == "0":
         state.shield_start_time = time.time()
         save_fv3_state()
-        log.info(
-            "%s Running (%s - %s)",
-            label,
-            f"{begin:%Y-%m-%d %HZ}",
-            f"{end:%Y-%m-%d %HZ}",
-        )
+        # The end time omits the date when it is the date of the start.
+        end_text = f"{end:%HZ}" if end.date() == begin.date() else f"{end:%Y-%m-%d %HZ}"
+        log.info("%s Running: %s to %s", label, f"{begin:%Y-%m-%d %HZ}", end_text)
         return
 
     code = int((state.case_dir / "exit_code").read_text())
     hours = hours_since(state.shield_start_time)
     if code != 0:
         log_file = state.logs / "shield" / f"shield_{n:03d}.log"
-        log.error(
-            "%s Failed after %.2f h (exit %d); see %s", label, hours, code, log_file
-        )
+        log.error("%s Failed after %s", label, format_duration(hours))
+        log.error("%s exit code: %d", label, code)
+        log.error("%s log: %s", label, log_file)
         return
 
     days = (end - begin).total_seconds() / 86400
@@ -53,14 +50,7 @@ def main(step: str) -> None:
     state.shield_run_hours[n] = round(hours, 2)
     state.sypd[n] = round(sypd, 2)
     save_fv3_state()
-    log.info(
-        "%s Finished in %.2f h: %.1f days simulated, SYPD %.2f, CHSY %.0f",
-        label,
-        hours,
-        days,
-        sypd,
-        24 * state.n_cpus * state.n_cpus_per_task / sypd,
-    )
+    log.info("%s Finished in %s", label, format_duration(hours))
 
 
 if __name__ == "__main__":

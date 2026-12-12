@@ -56,7 +56,7 @@ def co2_file(year: int) -> Path | None:
 
 
 def update_fixed_files():
-    log.info("Staging fixed files")
+    log.debug("Staging fixed files")
     fix_dir = state.fix_src / "am"
 
     for name in PHYSICS_FILES:

@@ -83,6 +83,17 @@ DATETIME
  "dynamics", "q_plev", "q", "fv3_hist", "all", .false., "none", 2
  "dynamics", "rh_plev", "rh", "fv3_hist", "all", .false., "none", 2
 
+# Cloud cover (total, low, mid and high)
+ "gfs_phys", "TCDCclm", "tcc", "fv3_hist", "all", .false., "none", 2
+ "gfs_phys", "TCDClcl", "lcc", "fv3_hist", "all", .false., "none", 2
+ "gfs_phys", "TCDCmcl", "mcc", "fv3_hist", "all", .false., "none", 2
+ "gfs_phys", "TCDChcl", "hcc", "fv3_hist", "all", .false., "none", 2
+
+# Cloud condensate and fraction
+ "dynamics", "ql_plev", "clw", "fv3_hist", "all", .false., "none", 2
+ "dynamics", "qi_plev", "cli", "fv3_hist", "all", .false., "none", 2
+ "dynamics", "cf_plev", "cl", "fv3_hist", "all", .false., "none", 2
+
 # Vertical structure
  "dynamics", "omg_plev", "w", "fv3_hist", "all", .false., "none", 2
  "dynamics", "h_plev", "z", "fv3_hist", "all", .false., "none", 2

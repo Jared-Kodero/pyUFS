@@ -326,6 +326,6 @@ def preprocess_only():
     remove_path(*files_to_rm)
     state.restart_no = 0
     state.preprocess_only = False
-    log.info("Completed preprocess-only run")
+    log.info("Preprocess only: no model run")
 
     save_fv3_state()

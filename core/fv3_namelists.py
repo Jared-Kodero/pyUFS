@@ -17,7 +17,7 @@ from release import coupling_step_key, restart_overrides, template
 
 
 def restart_config():
-    log.info("Updating namelists for the restart")
+    log.debug("Updating namelists for the restart")
 
     for f in list(state.case_dir.glob("*.nml")):
         nml = open_nml(f)
@@ -47,7 +47,7 @@ def create_namelists() -> None:
     # Do nest namelists
     timings = get_timings()
 
-    log.info("Generating namelist files")
+    log.debug("Generating namelist files")
 
     create_global_namelist(
         c_res=state.c_res,

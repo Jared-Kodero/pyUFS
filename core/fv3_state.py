@@ -195,6 +195,7 @@ class FV3State:
     # Provenance
     pyufs_branch: str | None = None
     ufs_utils_version: str | None = None
+    shield_version: str | None = None
     python_version: str | None = None
     # Case
     ensemble_seed: int = 0  # seed of the ensemble perturbation, from the checksum
@@ -353,6 +354,11 @@ class FV3State:
     def total_restarts(self) -> int:
         """Number of segments."""
         return self.resubmit + 1
+
+    @property
+    def segment_label(self) -> str:
+        """``Segment <n>/<total>`` of the current segment, counted from 1, for the logs."""
+        return f"Segment {self.restart_no + 1}/{self.total_restarts}"
 
     @property
     def total_pes(self) -> int:

@@ -113,6 +113,7 @@ def ensemble_config():
 
     seed = int(checksum, 16) % (2**32)
     state.ensemble_seed = seed
+    log.info("Ensemble seed: %d", seed)
     rng = np.random.default_rng(seed)
 
     target_vars = {"t"}  # only perturb temperature enough for div of ensemble

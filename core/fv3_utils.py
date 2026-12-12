@@ -590,6 +590,16 @@ def hours_since(epoch: float | str) -> float:
     return (time.time() - float(epoch)) / 3600
 
 
+def format_duration(hours: float) -> str:
+    """A duration for the logs: seconds below 2 minutes, minutes below 2 hours, else hours."""
+    seconds = hours * 3600
+    if seconds < 120:
+        return f"{seconds:.0f} s"
+    if seconds < 7200:
+        return f"{seconds / 60:.1f} min"
+    return f"{hours:.2f} h"
+
+
 def runtime_env_vars() -> dict[str, object]:
     """Read scheduler and case metadata from the runtime environment."""
     values = {

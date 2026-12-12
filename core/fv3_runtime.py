@@ -25,11 +25,11 @@ log = logging.getLogger("PREPROCESS")
 # Release
 
 
-def log_release() -> dict[str, str | None]:
-    """Log the pyUFS branch and the UFS_UTILS, SHiELD and Python versions of this case.
+def release_info() -> dict[str, str | None]:
+    """The pyUFS branch and the UFS_UTILS, SHiELD and Python versions of this case.
 
-    Called before any other driver output of the initial run (not on restarts,
-    which would repeat it in every segment). The branch is read from .git/HEAD of
+    Called by the initial run, which stores them in state.yaml; log_release logs them.
+    The branch is read from .git/HEAD of
     the pyUFS checkout (no git binary is needed inside the containers) and the
     shield_exe with the shield_release from the run configuration, or the container
     image when shield_use_container is true. Returns the values for state.yaml.
@@ -50,29 +50,34 @@ def log_release() -> dict[str, str | None]:
     )
     if config.get("preprocess_use_container"):
         image = config.get("preprocess_image")
-        name = Path(str(image)).name if image else "(preprocessing)"
-        ufs_utils = f"container image {name}"
+        name = Path(str(image)).name if image else ""
+        ufs_utils = f"container image {name}".strip()
     else:
         ufs_utils = ufs_utils_version(config.get("ufs_bin_dir"))
 
     if config.get("shield_use_container"):
         image = config.get("shield_image")
-        name = Path(str(image)).name if image else "(SHiELD)"
-        version = f"container image {name}"
+        name = Path(str(image)).name if image else ""
+        version = f"container image {name}".strip()
     else:
         shield_exe = os.path.expandvars(str(config.get("shield_exe") or "")).strip()
         release = resolve_release(config.get("shield_release"))
-        version = f"{Path(shield_exe).name} (release: {release})"
+        version = f"{Path(shield_exe).name}, release {release}"
 
-    log.info("pyUFS branch: %s", branch)
-    log.info("UFS_UTILS version: %s", ufs_utils)
-    log.info("SHiELD version: %s", version)
-    log.info("Python version: %s", platform.python_version())
     return {
         "pyufs_branch": branch,
         "ufs_utils_version": ufs_utils,
+        "shield_version": version,
         "python_version": platform.python_version(),
     }
+
+
+def log_release() -> None:
+    """Log the versions stored by the initial run."""
+    log.info("pyUFS branch: %s", state.pyufs_branch)
+    log.info("UFS_UTILS version: %s", state.ufs_utils_version)
+    log.info("SHiELD version: %s", state.shield_version)
+    log.info("Python version: %s", state.python_version)
 
 
 # Reuse of the staged grid and orography
