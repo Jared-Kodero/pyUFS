@@ -101,7 +101,7 @@ class FV3State:
     modules: list[str] | None = None
     shield_release: str | None = None
     shield_exe: str | None = None
-    # 1. SLURM submission
+    # SLURM submission
     constraint_node: str | None = None
     exclusive_node: bool | None = None
     walltime: int | None = None
@@ -112,7 +112,7 @@ class FV3State:
     job_mem_gb: int | None = None
     sbatch_options: str | None = None
     logfile: str | None = None
-    # 2. Case metadata and diagnostics
+    # Case metadata and diagnostics
     case_name: str | None = None
     description: str | None = None
     fv3_debug: bool | None = None
@@ -122,19 +122,19 @@ class FV3State:
     pack_output: bool | None = None
     diagnostic_interval_hours: int | None = None
     fv3_print_freq: int | None = None
-    # 3. Execution control
+    # Execution control
     init_datetime: pd.Timestamp | None = None  # model start
     run_length: int | None = None
     run_length_units: str | None = None
     # The source cycle is init_datetime - forecast_hour.
     forecast_hour: int | None = None
     resubmit: int | None = None
-    # 4. Ensembles
+    # Ensembles
     ensemble_run: bool | None = None
     n_ensembles: int | None = None
     skip_ensembles: list[int] | int | None = None
     run_ensembles: list[int] | int | None = None
-    # 5. Initial conditions and preprocessing
+    # Initial conditions and preprocessing
     model_input_dir: Path | None = None
     generate_ic_data: bool | None = None
     # GRIB2 source files for chgres_cube by model, {"GFS": path(s), "HRRR": path(s)};
@@ -143,18 +143,18 @@ class FV3State:
     preprocess_only: bool | None = None
     preprocess_grid_only: bool | None = None
     preprocess_orog_only: bool | None = None
-    # 5a. Surface analyses and coupled grids; settings in <tool>.yaml
+    # Surface analyses and coupled grids; settings in <tool>.yaml
     run_global_cycle: bool | None = None
     run_emcsfc_snow: bool | None = None
     run_emcsfc_ice_blend: bool | None = None
     run_cpld_gridgen: bool | None = None
-    # 6. Horizontal grid
+    # Horizontal grid
     c_res: int | None = None
     gtype: str | None = None
     target_lon: float | None = None
     target_lat: float | None = None
     stretch_factor: float | None = None
-    # 6a. Nested grids (gtype: nest)
+    # Nested grids (gtype: nest)
     refine_ratio: list[int] | int | None = None
     parent_tile: list[int] | int | None = None
     halo: int | None = None
@@ -162,25 +162,23 @@ class FV3State:
     lon_max: list[float] | float | None = None
     lat_min: list[float] | float | None = None
     lat_max: list[float] | float | None = None
-    # 6b. Regional ESG grids (gtype: regional_esg)
+    # Regional ESG grids (gtype: regional_esg)
     idim: int | None = None
     jdim: int | None = None
     delx: float | None = None
     dely: float | None = None
-    # 7. Vertical grid and physics
+    # Vertical grid and physics
     levels: int | None = None
     do_deep: bool | None = None
-    # 8. Time stepping
+    # Time stepping
     dt_atmos: int | None = None
     dt_cpld: int | None = None
     k_split: list[int] | None = None
     n_split: list[int] | None = None
-    # 9. Surface and orography
+    # Surface and orography
     lake_cutoff: float | None = None
     add_lake: bool | None = None
     make_gsl_orog: bool | None = None
-    # 10. Plugins: {plugin name: settings} from the plugins file
-    plugins: dict[str, dict] = field(default_factory=dict)
 
     # --- Set once at the cold start ---
     # Provenance
@@ -274,6 +272,8 @@ class FV3State:
     restarts: Path | None = None
     ic_data: Path | None = None
     bc_data: Path | None = None
+
+    plugins: dict[str, dict] = field(default_factory=dict)
 
     # --- Field access ---------------------------------------------------------
 
