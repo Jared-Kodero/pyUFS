@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 
-"""Submit a SHiELD case (or an ensemble of cases) to SLURM.
+"""Submit a SHiELD case (or an ensemble of cases) to the batch scheduler.
 
 Submission chain
 ----------------
     case_submit.sh                  root entrypoint; requires envs/pyufs
       -> launchers/case_submit.py   this file; validates run_config.yaml and
                                     resolves it into CASE_* environment variables
-      -> launchers/sbatch.sh        turns the CASE_* variables into sbatch flags
+      -> launchers/schedulers/<scheduler>
+                                    turns the CASE_* variables into the flags of the
+                                    scheduler (sbatch for Slurm)
       -> launchers/case_run.sh      the batch job; later segments resubmit
-                                    themselves through sbatch.sh
+                                    themselves through the same script
 
 Usage
 -----
@@ -24,27 +26,31 @@ What this script does
    are reported with line and column.
 2. Fills every unset or null key from the default file, so a case file lists
    only what differs from the defaults.
-3. Resolves the SLURM request (see ``get_config`` and ``get_runtime_flags``)
+3. Resolves the scheduler request (see ``get_config`` and ``get_runtime_flags``)
    and the host paths (see ``get_paths``) into environment variables.
-4. Calls ``sbatch.sh`` once per job: once for a single case, or once per
-   member for an ensemble. The job is submitted from the case directory.
+4. Runs ``launchers/schedulers/<scheduler>`` once per job: once for a single
+   case, or once per member for an ensemble. The job is submitted from the case directory.
 
-Environment variables handed to sbatch.sh (all values are strings)
-------------------------------------------------------------------
-SLURM request
+Environment variables handed to the scheduler script (all values are strings)
+-----------------------------------------------------------------------------
+Scheduler request
     CASE_TIME_LIMIT          ``<walltime>:00:00``
     CASE_NNODES              nodes
     CASE_NTASKS              total tasks, a multiple of CASE_NNODES
     CASE_NTASKS_PER_NODE     ``n_cpus // n_nodes``
     CASE_CPUS_PER_TASK       CPUs per task
     CASE_PARTITION           partition
+    CASE_SCHEDULER           ``scheduler``: a script in launchers/schedulers/ (slurm, pbs,
+                             none)
+    CASE_ACCOUNT             ``account``, or empty
     CASE_JOB_MEM_GB          requested memory in GB (None = scheduler default)
-    CASE_MEMORY_FLAG         ``--mem=<n>g``, ``--mem-per-cpu=<n>g`` or empty
-    CASE_NODE_EXCLUSIVE_FLAG ``--exclusive`` or empty
-    CASE_NODE_CONSTRAINT_FLAG ``--constraint=<value>`` or empty
-    CASE_SBATCH_OPTIONS      ``sbatch_options`` verbatim, appended to the call
-    SLURM_JOB_NAME           ``<parent dir>.<case dir>[.MEMnn]``
-    SLURM_OPEN_MODE          ``truncate`` for the first segment; case_run.sh sets
+    CASE_MEM_GB_PER_NODE     memory per node in GB, or empty (see ``get_runtime_flags``)
+    CASE_EXCLUSIVE_NODE      1 for whole nodes, else 0
+    CASE_NODE_CONSTRAINT     node feature request, or empty
+    CASE_SUBMIT_OPTIONS      ``submit_options`` verbatim, appended to the call
+    CASE_JOB_NAME            ``<parent dir>.<case name>[.MEMnn]``, the case name being
+                             ``case_name`` or, when unset, the submission directory
+    CASE_OPEN_MODE           ``truncate`` for the first segment; case_run.sh sets
                              ``append`` for resubmitted segments
 Case identity and control
     CASE_NAME                case name; ``<name>/memNN`` for ensemble members
@@ -67,12 +73,12 @@ Native or container
                              launchers/preprocess, regrid, shield_hook and finalize
                              run it, in container mode inside preprocess_image
 Paths
-    PYUFS_DIR, FIX_SRC, CASE_ROOT_DIR, ARCHIVE_ROOT_DIR,
+    PYUFS_DIR, CASE_ROOT_DIR, ARCHIVE_ROOT_DIR,
     SHIELD_SIF, PREPROCESS_SIF, CONTAINERS_DIR,
     CONTAINER_BINDPATH (base64 encoded, see ``get_paths``)
 
-The sbatch call itself is made with ``--output=/dev/null``: the job writes its
-own log (CASE_LOG_FILE), so SLURM does not create a second one.
+The scheduler discards its own job output (``--output=/dev/null`` for Slurm): the job
+writes its own log (CASE_LOG_FILE).
 """
 
 import base64
@@ -174,7 +180,6 @@ def get_paths(cfg: dict):
 
     path_mapping = {
         "CASE_ROOT_DIR": "case_root",
-        "FIX_SRC": "fix_src",
         "SHIELD_SIF": "shield_image",
         "PREPROCESS_SIF": "preprocess_image",
         "CONTAINERS_DIR": "containers_root",
@@ -194,10 +199,10 @@ def get_paths(cfg: dict):
             entries = value if isinstance(value, list) else str(value).split(",")
             value = ",".join(os.path.expandvars(str(e).strip()) for e in entries)
             value = base64.b64encode(value.encode("utf-8")).decode("utf-8")
-        else:
+        elif value:
             value = str(Path(os.path.expandvars(value)).expanduser().absolute())
 
-        if v in ("case_root", "archive_root") and not Path(value).exists():
+        if v in ("case_root", "archive_root") and value and not Path(value).exists():
             Path(value).mkdir(parents=True, exist_ok=True)
 
         paths[k] = value
@@ -205,65 +210,36 @@ def get_paths(cfg: dict):
     return paths
 
 
-def get_node_constraint(constraint: str):
-    """Return ``--constraint=<value>``, or an empty string when unset."""
-    node_constraint_flag = ""
-    if constraint:
-        node_constraint_flag = f"--constraint={constraint}"
-    return node_constraint_flag
-
-
 def get_runtime_flags(cfg: dict) -> dict:
-    """Derive the memory, exclusivity and constraint flags for sbatch.
+    """Derive the memory per node and the multi-node flag of the job.
 
-    ``cfg`` is the CASE_* dictionary built by ``get_config``.
+    ``cfg`` is the CASE_* dictionary built by ``get_config``. The scheduler
+    scripts build their own flags from CASE_MEM_GB_PER_NODE.
 
     Memory rule: ``mem`` is a total in GB. It is used only when it exceeds
     2 GB per task (``mem > 2 * CASE_NTASKS``); otherwise no flag is passed and
     the scheduler default applies. A smaller value is treated as unset rather
     than as a request that would starve the model.
 
-    * one node:       ``--mem=<mem>g`` (total for the job)
-    * several nodes:  ``--mem-per-cpu=<mem // ntasks>g`` (a per-node total
-      cannot be split evenly across nodes, so the request is per CPU)
+    One node gets ``mem``; several nodes get ``mem // ntasks`` per task times
+    the tasks per node, since a total cannot be split evenly across nodes.
 
     ``CASE_MULTI_NODE_FLAG`` is 1 for a multi-node job; case_run.sh then
     runs the native executable directly instead of through the container.
     """
-    nnodes = cfg["CASE_NNODES"]
-    exclusive = cfg["CASE_EXCLUSIVE_NODE"]
-    constraint = cfg["CASE_NODE_CONSTRAINT"]
     n_tasks = cfg["CASE_NTASKS"]
     memory = cfg["CASE_JOB_MEM_GB"]
-
-    # More than 2 GB per task, else leave it to the scheduler.
+    per_node = None
     if memory is not None and memory > n_tasks * 2:
-        mem_per_cpu = memory // n_tasks
-    else:
-        mem_per_cpu = None
-        memory = None
+        multi_node = cfg["CASE_NNODES"] > 1
+        per_node = (
+            memory // n_tasks * cfg["CASE_NTASKS_PER_NODE"] if multi_node else memory
+        )
 
-    if nnodes > 1:
-        if mem_per_cpu is not None:
-            memory_flag = f"--mem-per-cpu={mem_per_cpu}g"
-        else:
-            memory_flag = ""
-        multi_node = 1
-    else:
-        if memory is not None:
-            memory_flag = f"--mem={memory}g"
-        else:
-            memory_flag = ""
-        multi_node = 0
-
-    flags = {
-        "CASE_MEMORY_FLAG": memory_flag,
-        "CASE_EXCLUSIVE_NODE": exclusive,
-        "CASE_MULTI_NODE_FLAG": multi_node,
-        "CASE_NODE_CONSTRAINT_FLAG": get_node_constraint(constraint),
-        "CASE_NODE_EXCLUSIVE_FLAG": "--exclusive" if exclusive == 1 else "",
+    return {
+        "CASE_MEM_GB_PER_NODE": "" if per_node is None else per_node,
+        "CASE_MULTI_NODE_FLAG": int(cfg["CASE_NNODES"] > 1),
     }
-    return flags
 
 
 def get_config():
@@ -315,7 +291,15 @@ def get_config():
     walltime = int(cfg["walltime"])
     n_nodes = int(cfg["n_nodes"])
     n_tasks = int(cfg["n_cpus"])
-    partition = cfg["partition"]
+    partition = cfg["partition"] or ""
+    # A scheduler is a script in launchers/schedulers/ (and an entry of SCHEDULERS in core/fv3_scheduler.py).
+    scheduler_name = cfg["scheduler"]
+    schedulers = sorted(
+        path.name for path in (SCRIPT_DIR.parent / "schedulers").iterdir()
+    )
+    if scheduler_name not in schedulers:
+        logger.error("scheduler must be one of %s, got %r", schedulers, scheduler_name)
+        sys.exit(1)
 
     logfile = cfg["logfile"]
 
@@ -325,6 +309,17 @@ def get_config():
     # Round n_cpus down to a whole number of tasks per node.
     ntasks_per_node = n_tasks // n_nodes
     ntasks_total = ntasks_per_node * n_nodes
+
+    # Site keys are null in the default file: a case sets them or includes a site file
+    # (config/site/). Without them a path would resolve to the current directory.
+    required = ["fix_src", "case_root"] + ["archive_root"] * bool(cfg["archive_data"])
+    if missing := [key for key in required if not cfg[key]]:
+        logger.error(
+            "%s not set: include a site file (include: /path/to/pyUFS/config/site/oscar.yaml) "
+            "or set it in run_config.yaml",
+            ", ".join(missing),
+        )
+        sys.exit(1)
 
     # The use_container switches choose the mode; native paths are checked only
     # for a side that is not containerized.
@@ -346,7 +341,7 @@ def get_config():
     pyufs_env = (SCRIPT_DIR.parent.parent / "envs" / "pyufs").resolve()
     pyufs_python = str(pyufs_env / "bin" / "python")
 
-    if not Path(os.path.expandvars(cfg["fix_src"])).is_dir():
+    if not Path(os.path.expandvars(cfg["fix_src"])).expanduser().is_dir():
         logger.error(
             f"fix_src not found: {cfg['fix_src']}. Link the fix directory next to "
             + "pyUFS with: ln -s /path/to/fix ../fix && ln -s ../fix fix, or create it "
@@ -355,7 +350,7 @@ def get_config():
         sys.exit(1)
 
     # Raw extra sbatch arguments, appended to the call after the flags above.
-    sbatch_options = cfg["sbatch_options"] or ""
+    submit_options = cfg["submit_options"] or ""
 
     ensemble_run = bool(cfg["ensemble_run"])
     n_ensembles = int(cfg["n_ensembles"])
@@ -428,12 +423,14 @@ def get_config():
         "CASE_NNODES": n_nodes,
         "CASE_OUTPUT": logfile,
         "CASE_PARTITION": partition,
+        "CASE_SCHEDULER": scheduler_name,
+        "CASE_ACCOUNT": cfg["account"] or "",
         "CASE_NTASKS": ntasks_total,
         "CASE_EXCLUSIVE_NODE": exclusive,
         "CASE_CPUS_PER_TASK": cpu_per_task,
-        "CASE_NODE_CONSTRAINT": constraint,
+        "CASE_NODE_CONSTRAINT": constraint or "",
         "CASE_NTASKS_PER_NODE": ntasks_per_node,
-        "CASE_SBATCH_OPTIONS": sbatch_options,
+        "CASE_SUBMIT_OPTIONS": submit_options,
         "CASE_ENSEMBLES": n_ensembles,
         "CASE_SKIP_ENSEMBLES": skip_ensembles,
         "CASE_RESUBMIT_INDEX": 0,
@@ -456,7 +453,7 @@ def get_config():
 
 
 def run(script: Path, proc_env: dict, cwd: Path) -> None:
-    """Run ``sbatch.sh`` once with ``proc_env`` as its environment.
+    """Run ``launchers/schedulers/<scheduler>`` once with ``proc_env`` as its environment.
 
     The script is executed from ``cwd`` (the case directory). A non-zero exit
     status is reported and ends the whole submission, so a failed member does
@@ -543,26 +540,26 @@ def main():
 
     n_ensembles = int(env["CASE_ENSEMBLES"])
     logfile = env["CASE_OUTPUT"]
-    script = pyufs_dir / "launchers" / "sbatch.sh"
+    script = pyufs_dir / "launchers" / "schedulers" / env["CASE_SCHEDULER"]
     skipped_ensembles = env.pop("CASE_SKIP_ENSEMBLES")
 
     jobs = [i for i in range(n_ensembles)]
 
     if not jobs:  # n_ensembles == 0: a single, non-ensemble case
         ensemble_id = 0
-        slurm_job_name = f"{case_parent_dir}.{case_dir}"
+        job_name = f"{case_parent_dir}.{env['CASE_NAME']}"
         case_name = env["CASE_NAME"]
         case_data_symlink = case_pwd / "run"
         case_log_file = log_file_path(logfile)
 
         # Per-job values on top of the shared ones. The process environment is
-        # inherited so sbatch finds its modules, user settings and PATH; every
+        # inherited so the scheduler finds its modules, user settings and PATH; every
         # value is converted to str as os requires.
         iter_env = {
             **env,
             "CASE_ENSEMBLE_ID": ensemble_id,
-            "SLURM_JOB_NAME": slurm_job_name,
-            "SLURM_OPEN_MODE": "truncate",
+            "CASE_JOB_NAME": job_name,
+            "CASE_OPEN_MODE": "truncate",
             "CASE_NAME": case_name,
             "CASE_DATA_SYMLINK": str(case_data_symlink),
             "CASE_LOG_FILE": str(case_log_file),
@@ -584,7 +581,7 @@ def main():
             if run_link.is_symlink() or run_link.exists():
                 run_link.unlink()
             mem_id = f"{ensemble_id:02d}"  # zero padded: MEM01, mem01, ...
-            slurm_job_name = f"{case_parent_dir}.{case_dir}.MEM{mem_id}"
+            job_name = f"{case_parent_dir}.{env['CASE_NAME']}.MEM{mem_id}"
             case_name = f"{env['CASE_NAME']}/mem{mem_id}"
             case_data_symlink = case_pwd / f"mem{mem_id}"
             case_log_file = log_file_path(logfile, mem_id)
@@ -592,8 +589,8 @@ def main():
             iter_env = {
                 **env,
                 "CASE_ENSEMBLE_ID": ensemble_id,
-                "SLURM_JOB_NAME": slurm_job_name,
-                "SLURM_OPEN_MODE": "truncate",
+                "CASE_JOB_NAME": job_name,
+                "CASE_OPEN_MODE": "truncate",
                 "CASE_NAME": case_name,
                 "CASE_DATA_SYMLINK": str(case_data_symlink),
                 "CASE_LOG_FILE": str(case_log_file),

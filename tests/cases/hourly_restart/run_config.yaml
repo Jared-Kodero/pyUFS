@@ -19,7 +19,7 @@ shield_use_container: false
 preprocess_use_container: false
 ufs_bin_dir: /oscar/data/deeps/shared/gfdl_shield/bin/preprocessing
 
-description: test hourly restart
+case_description: test hourly restart
 archive_data: false # Tests do not archive outputs
 init_datetime: "2023070100Z"
 run_length: 2

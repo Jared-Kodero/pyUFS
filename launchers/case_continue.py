@@ -56,7 +56,7 @@ import argparse
 import calendar
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from case_submit import SCRIPT_DIR, get_config, log_file_path, logger, run
@@ -100,7 +100,9 @@ def parse_args(argv=None):
 
 def segment_edges(state: dict, resubmit: int) -> list:
     """Start time of every segment 0..resubmit+1 (the last is the end of the run)."""
-    start = datetime.strptime(str(state["init_datetime"]), "%Y%m%d%HZ")
+    start = datetime.strptime(str(state["init_datetime"]), "%Y%m%d%HZ").replace(
+        tzinfo=UTC
+    )
     length = int(state["run_length"])
     units = state["run_length_units"]
     edges = []
@@ -123,7 +125,9 @@ def model_time(coupler: Path) -> datetime:
             f"{coupler} not found; no complete restart to continue from."
         )
     # "Current model time: year, month, day, hour, minute, second".
-    return datetime(*map(int, coupler.read_text().splitlines()[2].split()[:6]))
+    return datetime(
+        *map(int, coupler.read_text().splitlines()[2].split()[:6]), tzinfo=UTC
+    )
 
 
 def find_segment(state_file: Path, coupler: Path, resubmit: int | None = None):
@@ -235,13 +239,17 @@ def resume(
         "CASE_RESUBMIT_INDEX": segment,
         "CASE_CONTINUE_RUN": int(restart_dir is None),
         **restart_env,
-        "SLURM_JOB_NAME": names["job_name"],
-        "SLURM_OPEN_MODE": "append",
+        "CASE_JOB_NAME": names["job_name"],
+        "CASE_OPEN_MODE": "append",
         "CASE_DATA_SYMLINK": str(names["symlink"]),
         "CASE_LOG_FILE": str(names["log_file"]),
     }
     proc_env = {**os.environ, **{k: str(v) for k, v in iter_env.items()}}
-    run(Path(env["PYUFS_DIR"]) / "launchers" / "sbatch.sh", proc_env, case_pwd)
+    run(
+        Path(env["PYUFS_DIR"]) / "launchers" / "schedulers" / env["CASE_SCHEDULER"],
+        proc_env,
+        case_pwd,
+    )
     logger.info(
         "Resubmitted case %s from segment %d (%s)",
         names["case_name"],

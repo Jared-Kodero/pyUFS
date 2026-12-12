@@ -1,6 +1,6 @@
 #!/bin/bash -l
 
-# case_run.sh - main driver script for running SHiELD case on SLURM
+# case_run.sh - main driver script for running a SHiELD case as a batch job
 
 # -------------------------------------------------------------------------#
 # --- DO NOT MODIFY BELOW THIS FILE UNLESS YOU KNOW WHAT YOU ARE DOING! --- #
@@ -8,7 +8,7 @@
 
 set -e
 
-module purge
+module purge 2>/dev/null || true
 
 
 cd "$SUBMIT_DIR"
@@ -119,13 +119,12 @@ fi
 
 
 if (( EXIT_CODE == 0 && CASE_RESUBMIT_INDEX < CASE_RESUBMIT_MAX )); then
-    SLURM_OPEN_MODE="append"
-    CASE_TIME_LIMIT=$(squeue -j "$SLURM_JOB_ID" -h -o "%l")
+    CASE_OPEN_MODE="append"
+    CASE_RESUBMITTING=1
     CASE_RESUBMIT_INDEX=$((CASE_RESUBMIT_INDEX + 1))
     export CASE_CONTINUE_RUN=0  # only the segment started by case_continue.sh resumes
     unset CASE_RESTART_DIR CASE_RESTART_STATE  # only the first job stages a restart
-    source "$PYUFS_DIR/launchers/sbatch.sh"
-    scontrol top "$JOB_ID"
+    source "$PYUFS_DIR/launchers/schedulers/${CASE_SCHEDULER:-slurm}"
     exit 0
 fi
 

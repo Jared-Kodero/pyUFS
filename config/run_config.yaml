@@ -2,39 +2,43 @@
 include: null # Additional run configuration files to include; can be a string or a list of strings.
 
 # 0. Job environment
-# Paths expand variables such as $USER and $HOME.
-fix_src: /oscar/data/deeps/shared/gfdl_shield/pyUFS/fix # Writable static-data directory; missing files are downloaded here.
-case_root: /jobtmp/$USER/gfdl_shield # Case and run directory (<parent>/<case_name>); set it to scratch or any shared path to keep cases.
-archive_root: $HOME/data/$USER/data/models/gfdl_shield/archive # Archive base directory.
-archive_subdir: null # Directory below archive_root that groups cases, e.g. hindcast; required when archive_data is true. Outputs go to <archive_root>/<archive_subdir>/<parent>/<case_name>.
-shield_use_container: false # false runs the native shield_exe (required for multi-node); true runs SHiELD from shield_image on a single node and ignores shield_exe.
-preprocess_use_container: false # false runs the native UFS_UTILS in ufs_bin_dir (envs/pyufs and modules, see setup_all.sh); true runs UFS_UTILS from preprocess_image, with the Python of envs/pyufs, and ignores ufs_bin_dir.
-ufs_bin_dir: /oscar/data/deeps/shared/gfdl_shield/bin/preprocessing # Directory of the UFS_UTILS executables (chgres_cube, orog, ...); used and required (must exist) when preprocess_use_container is false.
-shield_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/shield.sif # Model container; used only when shield_use_container is true.
-preprocess_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/preprocess.sif # Preprocessing container; used only when preprocess_use_container is true.
-containers_root: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers # Container install directory; image paths must point here.
-container_bindpath: ["/oscar", "/sss", "/users", "/jobtmp"] # Existing paths mounted in containers; include all workflow directories, pyUFS and the resolved envs/pyufs.
-modules: ["hpcx-mpi", "netcdf-mpi", "libyaml"] # Host modules for the native shield_exe and, when ufs_bin_dir is set, for preprocessing and regridding.
+# Paths expand variables such as $USER and $HOME. Site keys are null here: include a site file
+# from config/site/ (include: /path/to/pyUFS/config/site/oscar.yaml) or set them in the case.
+fix_src: null # str, required: writable static-data directory; missing files are downloaded here.
+case_root: null # str, required: case and run directory (<parent>/<case_name>); use scratch or a shared path to keep cases.
+archive_root: null # str, required when archive_data is true: archive base directory.
+archive_subdir: null # str: group directory below archive_root (e.g. hindcast); required with archive_data. Outputs: <archive_root>/<archive_subdir>/<parent>/<case_name>.
+shield_use_container: false # false: native shield_exe (required for multi-node); true: shield_image on a single node.
+preprocess_use_container: false # false: native UFS_UTILS in ufs_bin_dir; true: preprocess_image, with the Python of envs/pyufs.
+ufs_bin_dir: null # str, required when preprocess_use_container is false: directory of the UFS_UTILS executables (chgres_cube, orog, ...); must exist.
+shield_image: null # str, required when shield_use_container is true: model container.
+preprocess_image: null # str, required when preprocess_use_container is true: preprocessing container.
+containers_root: null # str: container install directory; image paths must point here.
+container_bindpath: null # list of str, required for containers: existing paths to mount; include workflow directories, pyUFS and envs/pyufs.
+modules: null # list of str: host modules for the native shield_exe and, when ufs_bin_dir is set, for preprocessing and regridding.
 shield_release: "202411" # or "202604"; null selects 202411. Must match the release of shield_exe.
-shield_exe: /oscar/data/deeps/shared/gfdl_shield/pyUFS/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x # Native executable of shield_release; used and required (must exist) when shield_use_container is false.
+shield_exe: null # str, required when shield_use_container is false: native executable of shield_release; must exist.
 
-# 1. SLURM submission
+# 1. Job submission
 # n_cpus is rounded down to a multiple of n_nodes
 # Multi-node jobs need a native shield_exe.
-constraint_node: null # SLURM --constraint; null omits it.
-exclusive_node: false # Request an exclusive node.
+scheduler: slurm # slurm, pbs (PBS Pro), or none (no scheduler: runs on this machine); the name of a script in launchers/schedulers/.
+account: null # str: project or account charged; null omits it.
+mpi_launcher: null # str: MPI launch prefix, followed by -n N (e.g. "mpiexec --cpu-bind depth"); null uses the default of the scheduler.
+constraint_node: null # str: node feature request (Slurm --constraint, PBS select chunk); null omits it.
+exclusive_node: false # Request an exclusive node (Slurm, PBS).
 walltime: 24 # Hours per job segment.
-n_nodes: 4 # SLURM node count.
+n_nodes: 4 # Node count.
 n_cpus: 192 # Total MPI tasks; rounded down to a multiple of n_nodes.
-partition: batch # SLURM partition.
+partition: null # str: Slurm partition or PBS queue; null uses the scheduler default.
 n_cpus_per_task: 1 # CPUs per task.
 job_mem_gb: null # Total job memory [GB]; null uses the scheduler default (also when <= 2 GB per task).
-sbatch_options: "" # Additional sbatch flags, passed unchanged.
+submit_options: "" # str: Additional flags of the submission command (sbatch or qsub), passed unchanged.
 logfile: shield_driver # Driver log basename; ".log" is added (a trailing ".log" is ignored); ensembles add a member number.
 
 # 2. Case metadata
 case_name: null # Case ID; null uses the directory name.
-description: # Optional experiment label.
+case_description: # Optional experiment label.
 fv3_debug: false # Enable verbose FV3 diagnostics.
 archive_data: true # Archive outputs after the final segment.
 merge_freq: -1 # -1: merge at end; 0: no merging; n: merge every n segments.
@@ -75,7 +79,7 @@ run_ensembles: null # Only these members run, e.g. [2, 5]; null runs all; skip_e
 # with case-local chgres_cube.yaml.
 model_input_dir: null # Pre-staged IC bundle when generate_ic_data is false.
 generate_ic_data: true # Generate grid and initial conditions.
-ic_grib_files: null # {GFS: path(s), HRRR: path(s)}, globs allowed; a listed model is read from these files (matched by cycle and lead) instead of downloaded.
+ic_grib_files: null # {GFS: path(s), HRRR: path(s)}, globs allowed; a listed model reads these files (matched by cycle and lead) instead of downloading.
 preprocess_only: false # Stage grid and ICs, then exit.
 preprocess_grid_only: false # Generate grid only; implies preprocess_only.
 preprocess_orog_only: false # Generate orography only; implies preprocess_only.
