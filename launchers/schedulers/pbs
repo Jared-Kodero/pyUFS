@@ -15,46 +15,71 @@
 #   CASE_TIME_LIMIT            -l walltime=
 #   CASE_PARTITION             -q (the queue), or empty
 #   CASE_ACCOUNT               -A, or empty
-#   CASE_JOB_NAME              -N, with characters PBS may reject replaced by _
+#   CASE_JOB_NAME              -N
 #   CASE_SUBMIT_OPTIONS        raw extra qsub arguments from run_config.yaml (submit_options)
 #
 # CASE_OPEN_MODE is not used: the job writes its own log (CASE_LOG_FILE), so the
 # scheduler output goes to /dev/null.
 
+# Resource selection
 CASE_SELECT="$CASE_NNODES:ncpus=$((CASE_NTASKS_PER_NODE * CASE_CPUS_PER_TASK))"
 CASE_SELECT+=":mpiprocs=$CASE_NTASKS_PER_NODE:ompthreads=$CASE_CPUS_PER_TASK"
-[[ -n "$CASE_MEM_GB_PER_NODE" ]] && CASE_SELECT+=":mem=${CASE_MEM_GB_PER_NODE}gb"
-[[ -n "$CASE_NODE_CONSTRAINT" ]] && CASE_SELECT+=":$CASE_NODE_CONSTRAINT"
-CASE_PLACE_FLAG=""
-[[ "$CASE_EXCLUSIVE_NODE" == 1 ]] && CASE_PLACE_FLAG="-l place=excl"
 
-EXIT_CODE=0
-# "|| EXIT_CODE=$?" keeps a failed qsub from aborting a caller that runs
-# under set -e (case_run.sh) before the error below is reported.
-# -V exports the whole environment, which carries the CASE_* variables to the job
-# and, on resubmission, their updated values. -j oe -o /dev/null: case_run.sh
-# writes its own log. The flag variables are unquoted so that an empty value adds
-# no argument.
-JOB_ID=$(qsub \
--N "${CASE_JOB_NAME//[^A-Za-z0-9._-]/_}" \
-${CASE_PARTITION:+-q "$CASE_PARTITION"} \
-${CASE_ACCOUNT:+-A "$CASE_ACCOUNT"} \
--l select="$CASE_SELECT" \
--l walltime="$CASE_TIME_LIMIT" \
-$CASE_PLACE_FLAG \
--j oe -o /dev/null \
--V \
-$CASE_SUBMIT_OPTIONS \
-"$PYUFS_DIR/launchers/case_run.sh") || EXIT_CODE=$?
+if [[ -n "$CASE_MEM_GB_PER_NODE" ]]; then
+    CASE_SELECT+=":mem=${CASE_MEM_GB_PER_NODE}gb"
+fi
+
+if [[ -n "$CASE_NODE_CONSTRAINT" ]]; then
+    CASE_SELECT+=":$CASE_NODE_CONSTRAINT"
+fi
+
+# qsub arguments
+QSUB_ARGS=(-N "$CASE_JOB_NAME")
+
+if [[ -n "$CASE_PARTITION" ]]; then
+    QSUB_ARGS+=(-q "$CASE_PARTITION")
+fi
+
+if [[ -n "$CASE_ACCOUNT" ]]; then
+    QSUB_ARGS+=(-A "$CASE_ACCOUNT")
+fi
+
+QSUB_ARGS+=(-l select="$CASE_SELECT")
+QSUB_ARGS+=(-l walltime="$CASE_TIME_LIMIT")
+
+if [[ "$CASE_EXCLUSIVE_NODE" == 1 ]]; then
+    QSUB_ARGS+=(-l place=excl)
+fi
+
+# case_run.sh writes its own log. -V passes the CASE_* variables to the job.
+QSUB_ARGS+=(-j oe -o /dev/null -V)
+
+if [[ -n "$CASE_SUBMIT_OPTIONS" ]]; then
+    # unquoted on purpose: split into separate arguments
+    QSUB_ARGS+=($CASE_SUBMIT_OPTIONS)
+fi
+
+# Submit. A qsub failure inside an if test does not trigger set -e.
+if JOB_ID=$(qsub "${QSUB_ARGS[@]}" "$PYUFS_DIR/launchers/case_run.sh"); then
+    EXIT_CODE=0
+else
+    EXIT_CODE=$?
+fi
+
+# qsub succeeded but returned no job ID
+if [[ "$EXIT_CODE" -eq 0 && -z "$JOB_ID" ]]; then
+    EXIT_CODE=1
+fi
+
 export EXIT_CODE
 export JOB_ID
 
-if (( EXIT_CODE != 0 )) || [[ -z "$JOB_ID" ]]; then
+if [[ "$EXIT_CODE" -ne 0 ]]; then
     echo "Case.Submit - ERROR - qsub failed for job $CASE_JOB_NAME" >&2
-    (( EXIT_CODE == 0 )) && EXIT_CODE=1
-    # works whether this file is sourced (case_run.sh) or executed (case_submit.py)
-    if (return 0 2>/dev/null); then
-        return "$EXIT_CODE"
+
+    if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+        return "$EXIT_CODE"   # sourced (case_run.sh)
+    else
+        exit "$EXIT_CODE"     # executed (case_submit.py)
     fi
-    exit "$EXIT_CODE"
 fi

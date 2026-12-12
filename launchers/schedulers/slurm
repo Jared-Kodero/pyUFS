@@ -17,63 +17,78 @@
 #   CASE_JOB_NAME              <parent>.<case>[.MEMnn]
 #   CASE_OPEN_MODE             truncate (first segment) or append (resubmission)
 #   CASE_RESUBMITTING          1 when sourced by case_run.sh
-#
-# The flag variables are deliberately unquoted so that an empty value adds no
-# argument and CASE_SUBMIT_OPTIONS can hold several words.
 
 # A resubmission asks for the time limit of the running job.
 if [[ "$CASE_RESUBMITTING" == 1 ]]; then
     CASE_TIME_LIMIT=$(squeue -j "$SLURM_JOB_ID" -h -o "%l")
 fi
 
-CASE_RESOURCE_FLAGS=""
-[[ "$CASE_EXCLUSIVE_NODE" == 1 ]] && CASE_RESOURCE_FLAGS+=" --exclusive"
-[[ -n "$CASE_NODE_CONSTRAINT" ]] && CASE_RESOURCE_FLAGS+=" --constraint=$CASE_NODE_CONSTRAINT"
+# sbatch arguments. --parsable prints only the job id. --output=/dev/null:
+# case_run.sh writes its own log (CASE_LOG_FILE), so Slurm creates no second one.
+# --export=ALL carries the CASE_* variables, with their updated values on
+# resubmission, to the job.
+SBATCH_ARGS=(--parsable)
+SBATCH_ARGS+=(--job-name="$CASE_JOB_NAME")
+SBATCH_ARGS+=(--time="$CASE_TIME_LIMIT")
+SBATCH_ARGS+=(--nodes="$CASE_NNODES")
+SBATCH_ARGS+=(--ntasks="$CASE_NTASKS")
+SBATCH_ARGS+=(--ntasks-per-node="$CASE_NTASKS_PER_NODE")
+SBATCH_ARGS+=(--cpus-per-task="$CASE_CPUS_PER_TASK")
+
+if [[ -n "$CASE_PARTITION" ]]; then
+    SBATCH_ARGS+=(--partition="$CASE_PARTITION")
+fi
+
+if [[ -n "$CASE_ACCOUNT" ]]; then
+    SBATCH_ARGS+=(--account="$CASE_ACCOUNT")
+fi
+
+if [[ -n "$CASE_NODE_CONSTRAINT" ]]; then
+    SBATCH_ARGS+=(--constraint="$CASE_NODE_CONSTRAINT")
+fi
+
+if [[ "$CASE_EXCLUSIVE_NODE" == 1 ]]; then
+    SBATCH_ARGS+=(--exclusive)
+fi
+
 if [[ -n "$CASE_MEM_GB_PER_NODE" ]]; then
     if (( CASE_NNODES > 1 )); then
-        CASE_RESOURCE_FLAGS+=" --mem-per-cpu=$((CASE_MEM_GB_PER_NODE / CASE_NTASKS_PER_NODE))g"
+        SBATCH_ARGS+=(--mem-per-cpu="$((CASE_MEM_GB_PER_NODE / CASE_NTASKS_PER_NODE))g")
     else
-        CASE_RESOURCE_FLAGS+=" --mem=${CASE_MEM_GB_PER_NODE}g"
+        SBATCH_ARGS+=(--mem="${CASE_MEM_GB_PER_NODE}g")
     fi
 fi
 
-# Every CASE_* and path variable is in the environment: set by case_submit.py
-# for the first segment and inherited, with updated values, by case_run.sh for
-# later ones. Exporting ALL forwards them without listing values in --export,
-# which splits on commas.
-EXPORT_VARS="ALL"
+SBATCH_ARGS+=(--output=/dev/null --open-mode="$CASE_OPEN_MODE" --export=ALL)
 
-EXIT_CODE=0
-# "|| EXIT_CODE=$?" keeps a failed sbatch from aborting a caller that runs
-# under set -e (case_run.sh) before the error below is reported.
-# --parsable prints only the job id. --output=/dev/null: case_run.sh writes its
-# own log (CASE_LOG_FILE), so Slurm does not create a second one.
-JOB_ID=$(sbatch --parsable \
-$CASE_RESOURCE_FLAGS \
-${CASE_ACCOUNT:+--account=$CASE_ACCOUNT} \
-$CASE_SUBMIT_OPTIONS \
---time=$CASE_TIME_LIMIT \
---job-name=$CASE_JOB_NAME \
---nodes=$CASE_NNODES \
---ntasks=$CASE_NTASKS \
---cpus-per-task=$CASE_CPUS_PER_TASK \
---ntasks-per-node=$CASE_NTASKS_PER_NODE \
-${CASE_PARTITION:+--partition=$CASE_PARTITION} \
---output=/dev/null \
---open-mode=$CASE_OPEN_MODE \
---export="$EXPORT_VARS" \
-"$PYUFS_DIR/launchers/case_run.sh") || EXIT_CODE=$?
+if [[ -n "$CASE_SUBMIT_OPTIONS" ]]; then
+    # unquoted on purpose: split into separate arguments
+    SBATCH_ARGS+=($CASE_SUBMIT_OPTIONS)
+fi
+
+# Submit. A sbatch failure inside an if test does not trigger set -e.
+if JOB_ID=$(sbatch "${SBATCH_ARGS[@]}" "$PYUFS_DIR/launchers/case_run.sh"); then
+    EXIT_CODE=0
+else
+    EXIT_CODE=$?
+fi
+
+# sbatch succeeded but returned no job ID
+if [[ "$EXIT_CODE" -eq 0 && -z "$JOB_ID" ]]; then
+    EXIT_CODE=1
+fi
+
 export EXIT_CODE
 export JOB_ID
 
-if (( EXIT_CODE != 0 )) || [[ -z "$JOB_ID" ]]; then
+if [[ "$EXIT_CODE" -ne 0 ]]; then
     echo "Case.Submit - ERROR - sbatch failed for job $CASE_JOB_NAME" >&2
-    (( EXIT_CODE == 0 )) && EXIT_CODE=1
-    # works whether this file is sourced (case_run.sh) or executed (case_submit.py)
-    if (return 0 2>/dev/null); then
-        return "$EXIT_CODE"
+
+    if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+        return "$EXIT_CODE"   # sourced (case_run.sh)
+    else
+        exit "$EXIT_CODE"     # executed (case_submit.py)
     fi
-    exit "$EXIT_CODE"
 fi
 
 # A resubmitted segment goes to the front of the queue.

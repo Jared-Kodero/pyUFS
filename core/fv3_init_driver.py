@@ -64,7 +64,7 @@ def _log_initial_state(
     plugins_path: Path | None, tool_configs: dict[str, dict]
 ) -> None:
     if state.generate_ic_data:
-        mode = "cold start, grid and initial conditions generated"
+        mode = "cold start, will generate grid and initial conditions"
     elif state.model_input_dir:
         mode = "cold start, grid and initial conditions from model_input_dir"
     else:
