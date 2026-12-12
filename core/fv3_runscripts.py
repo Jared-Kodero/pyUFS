@@ -9,7 +9,7 @@ log = logging.getLogger("PREPROCESS")
 
 
 def gen_shield_run_sh() -> None:
-    log.info("Writing SHiELD run script")
+    log.debug("Writing SHiELD run script")
     native_modules = state.modules
     native_launcher = " ".join(
         scheduler.get_launcher(state.total_pes, state.mpi_launcher)

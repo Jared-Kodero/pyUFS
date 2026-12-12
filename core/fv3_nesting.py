@@ -55,12 +55,14 @@ def validate_nests(params: FV3State) -> list:
     params = get_centers(params)
     params = classify_nesting(params)
     nest_res_km = []
+    tiles = []
 
     if params.nest_type == "same_level":
         for i, r in enumerate(refine_ratios):
             res_km = cres_to_deg(params.c_res * r).km
             nest_res_km.append(res_km)
-            nest_info.append(f"Nested tile {7 + i} resolution: {res_km:.2f} km")
+            tiles.append(f"Nested tile {7 + i} refinement ratio: {r}")
+            tiles.append(f"Nested tile {7 + i} resolution: {res_km:.2f} km")
     elif params.nest_type == "telescoping":
         total_refine = 1
 
@@ -68,13 +70,15 @@ def validate_nests(params: FV3State) -> list:
             total_refine *= r
             res_km = cres_to_deg(params.c_res * total_refine).km
             nest_res_km.append(res_km)
-            nest_info.append(f"Nested tile {7 + i} resolution: {res_km:.2f} km")
+            tiles.append(f"Nested tile {7 + i} refinement ratio: {r}")
+            tiles.append(f"Nested tile {7 + i} resolution: {res_km:.2f} km")
 
     # res_km is preallocated in preprocess_input as [global, 0, 0, ...] with
     # one slot per nest. Assign into those slots; extend() would append past
     # them and leave the nest entries at zero.
     params.res_km[1:] = nest_res_km
     nest_info.append(f"Nest layout type: {params.nest_type}")
+    nest_info.extend(tiles)
     return nest_info
 
 

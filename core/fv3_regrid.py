@@ -25,7 +25,7 @@ from fv3_state import (
     setup_logging,
     update_walltime,
 )
-from fv3_utils import cres_to_deg, hours_since
+from fv3_utils import cres_to_deg, format_duration, hours_since
 
 warnings.filterwarnings("ignore")
 state = load_fv3_state()
@@ -288,7 +288,9 @@ def xregrid(
 
     if skipped:
         log.warning(
-            "Skipped fields with interp_method 'none': %s", ", ".join(sorted(skipped))
+            "%s skipped fields with interp_method none: %s",
+            state.segment_label,
+            ", ".join(sorted(skipped)),
         )
 
 
@@ -481,7 +483,11 @@ def build_static_cache(
 
     source = static_source(suffix)
     if source is None:
-        log.warning("Skipping static fields for %s: atmos_static not found", alias)
+        log.warning(
+            "%s skipped static fields for %s: atmos_static not found",
+            state.segment_label,
+            alias,
+        )
         return
     folder, stem = source
 
@@ -528,7 +534,10 @@ def add_static_fields(path: Path, alias: str) -> None:
     cache = static_cache(alias)
     if not cache.exists():
         log.warning(
-            "Skipping static fields for %s: none cached for %s", path.name, alias
+            "%s skipped static fields for %s: none cached for %s",
+            state.segment_label,
+            path.name,
+            alias,
         )
         return
 
@@ -594,7 +603,7 @@ def merge_outputs() -> None:
     has no suffix. Chunks are recorded in state.merged_files before they are
     written, so a rerun finishes only the missing ones.
     """
-    log.info("Merging %d segments", state.total_restarts)
+    log.debug("Merging %d segments", state.total_restarts)
     size = state.total_restarts if state.merge_freq < 0 else state.merge_freq
     width = max(2, len(str(-(-state.total_restarts // size))))
     tmp = state.output / ".tmp"
@@ -665,7 +674,9 @@ def regrid_stream(
 
     if not data_vars:
         log.warning(
-            "Skipping regrid of %s: no fields on the model grid", hist_ds_file.name
+            "%s skipped regrid of %s: no fields on the model grid",
+            state.segment_label,
+            hist_ds_file.name,
         )
         return
 
@@ -879,7 +890,14 @@ def regrid():
 
     last = state.restart_no == state.total_restarts - 1
     if last and state.merge_freq != 0:
+        merge_start = time.time()
         merge_outputs()
+        log.info(
+            "%s merged output of %d segments in %s",
+            state.segment_label,
+            state.total_restarts,
+            format_duration(hours_since(merge_start)),
+        )
 
     static_path = Path(state.case_dir) / "STATIC"
 
@@ -899,7 +917,7 @@ def regrid():
     state.regrid_hours[state.restart_no] = round(hours, 2)
     update_walltime()
     save_fv3_state()
-    log.info("Regridding finished in %.2f h", hours)
+    log.info("%s regridded in %s", state.segment_label, format_duration(hours))
 
 
 if __name__ == "__main__":

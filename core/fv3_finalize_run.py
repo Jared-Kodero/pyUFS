@@ -93,7 +93,6 @@ def finalize_run() -> None:
     # Segment times are recorded by the regrid step, so this excludes the archive.
     walltime = sum(h for h in state.used_walltime if h is not None)
     taken = (time.time() - int(os.environ["CASE_RUN_START_TIME"])) / 3600
-    days = state.total_run_hours / 24
     # Only segments with a timed SHiELD run enter the mean SYPD.
     timed = [i for i, h in enumerate(state.shield_run_hours) if h]
     shield = sum(state.shield_run_hours[i] for i in timed)
@@ -107,18 +106,18 @@ def finalize_run() -> None:
     )
     name = scheduler.get_jobname() or state.case_name
 
-    log.info(
-        "Case completed: %s",
-        f"{name}, {state.total_restarts} segments, {days:.1f} days simulated",
-    )
-    log.info("Walltime: %s", f"{walltime:.2f} h")
-    log.info("Elapsed: %s", f"{taken:.2f} h")
-    if shield:
-        log.info("Mean SYPD: %s", f"{shield_days / 365 / (shield / 24):.2f}")
     cores = state.n_cpus * state.n_cpus_per_task  # allocated (CPMIP)
-    log.info("Core-hours: %s", f"{cores * walltime:.0f}")
+    log.info("Case completed: %s", name)
+    log.info("Segments: %s", state.total_restarts)
+    if shield:
+        sypd = shield_days / 365 / (shield / 24)
+        log.info("Simulated years per day: %.1f", sypd)
+        log.info("Core-hours per simulated year: %.0f", 24 * cores / sypd)
+    log.info("Walltime: %.2f h", walltime)
+    log.info("Elapsed: %.2f h", taken)
+    log.info("Core-hours: %.0f", cores * walltime)
     if archive:
-        log.info("Archived files to: %s", archive_dir)
+        log.info("Archived to: %s", archive_dir)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ from fv3_state import (
 from fv3_utils import (
     FlowListDumper,
     dump_yaml,
+    format_duration,
     hours_since,
     open_yaml,
     require_minimum_cpus,
@@ -53,25 +54,20 @@ def _load_restart_state() -> None:
 
 def restart_driver() -> None:
     _load_restart_state()
-    log.info("Starting restart preprocessing")
+    log.debug("Starting restart preprocessing")
 
     if state.resume_run:
-        log.info(
-            "Resuming %s at segment %d (%d segments in total)",
-            state.case_name,
-            state.restart_no,
-            state.total_restarts,
-        )
+        log.info("Resuming %s at %s", state.case_name, state.segment_label.lower())
 
     for file in state.case_dir.glob("*.out"):
         file.unlink()
 
     restart_config()
     if state.plugins:
-        log.info("Applying plugins: %s", ", ".join(state.plugins))
+        log.info("%s plugins: %s", state.segment_label, ", ".join(state.plugins))
     fv3_plugins.apply_plugins()
     update_fixed_files()
-    log.info("Staging diag, field and data tables")
+    log.debug("Staging diag, field and data tables")
     update_table_files()
 
     # Promoting RESTART to INPUT drops the previous segment's boundary links, so
@@ -83,7 +79,7 @@ def restart_driver() -> None:
     hours = hours_since(os.environ["SESSION_START_TIME"])
     state.preprocess_hours[state.restart_no] = round(hours, 2)
     save_fv3_state()
-    log.info("Restart preprocessing finished in %.2f h", hours)
+    log.info("%s preprocessing done in %s", state.segment_label, format_duration(hours))
 
 
 def stage_restart(restart_dir: Path, state_file: Path) -> None:
@@ -95,6 +91,7 @@ def stage_restart(restart_dir: Path, state_file: Path) -> None:
     are copied to RESTART, which the restart driver promotes to INPUT.
     """
     log.info("Staging restart files from %s", restart_dir)
+    log.info("Continuing at segment %d/%d", state.restart_index + 1, state.resubmit + 1)
     restart_files = Path(restart_dir) / "RESTART"
     if not (restart_files / "coupler.res").exists():
         raise FileNotFoundError(f"{restart_files / 'coupler.res'} not found")
