@@ -17,7 +17,6 @@ partition: batch
 n_cpus_per_task: 1
 shield_use_container: false
 preprocess_use_container: false
-ufs_bin_dir: /oscar/data/deeps/shared/gfdl_shield/bin/preprocessing
 
 case_description: test hourly restart
 archive_data: false # Tests do not archive outputs
