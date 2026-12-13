@@ -343,9 +343,8 @@ def get_config():
 
     if not Path(os.path.expandvars(cfg["fix_src"])).expanduser().is_dir():
         logger.error(
-            f"fix_src not found: {cfg['fix_src']}. Link the fix directory next to "
-            + "pyUFS with: ln -s /path/to/fix ../fix && ln -s ../fix fix, or create it "
-            + "with tools/update_fix.py (README section 5.1)."
+            f"fix_src not found: {cfg['fix_src']}. Set fix_src to an existing directory, "
+            + "or create it with: python tools/update_fix.py --dest /path/to/fix"
         )
         sys.exit(1)
 

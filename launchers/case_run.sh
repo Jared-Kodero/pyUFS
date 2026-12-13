@@ -69,7 +69,8 @@ export APPTAINER_BINDPATH=$(printf "%s" "$CONTAINER_BINDPATH" | base64 -d)
 
 
 # Python steps: natively through env.sh (conda env and modules, in its own process so
-# they never reach SHiELD), or inside the preprocess image (PYUFS_ENV empty).
+# they never reach SHiELD), or through env.sh inside the preprocess image. There env.sh
+# runs with plain bash, since a login shell resets PATH and drops the image's mpirun.
 if (( ${CASE_PREPROCESS_USE_CONTAINER:-0} == 0 )); then
     PYUFS_ENV="$PYUFS_DIR/launchers/env.sh"
     PREPROCESS="$PYUFS_DIR/launchers/preprocess"
@@ -77,11 +78,11 @@ if (( ${CASE_PREPROCESS_USE_CONTAINER:-0} == 0 )); then
     SHIELD_HOOK="$PYUFS_DIR/launchers/shield_hook"
     FINALIZE="$PYUFS_DIR/launchers/finalize"
 else
-    PYUFS_ENV=""
-    PREPROCESS="apptainer exec $PREPROCESS_SIF $PYUFS_DIR/launchers/preprocess"
-    REGRID="apptainer exec $PREPROCESS_SIF $PYUFS_DIR/launchers/regrid"
-    SHIELD_HOOK="apptainer exec $PREPROCESS_SIF $PYUFS_DIR/launchers/shield_hook"
-    FINALIZE="apptainer exec $PREPROCESS_SIF $PYUFS_DIR/launchers/finalize"
+    PYUFS_ENV="apptainer exec $PREPROCESS_SIF bash $PYUFS_DIR/launchers/env.sh"
+    PREPROCESS="$PYUFS_DIR/launchers/preprocess"
+    REGRID="$PYUFS_DIR/launchers/regrid"
+    SHIELD_HOOK="$PYUFS_DIR/launchers/shield_hook"
+    FINALIZE="$PYUFS_DIR/launchers/finalize"
 fi
 
 
