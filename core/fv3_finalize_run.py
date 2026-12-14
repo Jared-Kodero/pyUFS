@@ -1,8 +1,8 @@
 """Finish a case after the regrid of its last segment: archive and run summary.
 
-Run by launchers/finalize once per segment; every segment but the last returns
-at once. Everything it needs is in state.yaml, which the regrid step has just
-saved, plus a few variables of the job environment:
+Run by launchers/stage.sh finalize once per segment; every segment but the last
+returns at once. Everything it needs is in state.yaml, which the regrid step has
+just saved, plus a few variables of the job environment:
 
     CASE_RUN_START_TIME   epoch seconds of the first job of the case
     CASE_DATA_SYMLINK     ``run`` or ``memNN`` link, pointed at the archive

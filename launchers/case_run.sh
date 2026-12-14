@@ -68,25 +68,16 @@ export APPTAINER_BINDPATH=$(printf "%s" "$CONTAINER_BINDPATH" | base64 -d)
 
 
 
-# Python steps: natively through env.sh (conda env and modules, in its own process so
-# they never reach SHiELD), or through env.sh inside the preprocess image. There env.sh
-# runs with plain bash, since a login shell resets PATH and drops the image's mpirun.
+# Python steps: stage.sh, natively or inside the preprocess image. There it runs with
+# plain bash, since a login shell resets PATH and drops the image's mpirun.
 if (( ${CASE_PREPROCESS_USE_CONTAINER:-0} == 0 )); then
-    PYUFS_ENV="$PYUFS_DIR/launchers/env.sh"
-    PREPROCESS="$PYUFS_DIR/launchers/preprocess"
-    REGRID="$PYUFS_DIR/launchers/regrid"
-    SHIELD_HOOK="$PYUFS_DIR/launchers/shield_hook"
-    FINALIZE="$PYUFS_DIR/launchers/finalize"
+    STAGE="$PYUFS_DIR/launchers/stage.sh"
 else
-    PYUFS_ENV="apptainer exec $PREPROCESS_SIF bash $PYUFS_DIR/launchers/env.sh"
-    PREPROCESS="$PYUFS_DIR/launchers/preprocess"
-    REGRID="$PYUFS_DIR/launchers/regrid"
-    SHIELD_HOOK="$PYUFS_DIR/launchers/shield_hook"
-    FINALIZE="$PYUFS_DIR/launchers/finalize"
+    STAGE="apptainer exec $PREPROCESS_SIF bash $PYUFS_DIR/launchers/stage.sh"
 fi
 
 
-$PYUFS_ENV $PREPROCESS  # stage grid and IC files (if needed)
+$STAGE preprocess  # stage grid and IC files (if needed)
 
 # Preprocess-only cases stop here (the driver has logged the completion).
 if (( CASE_PREPROCESS_ONLY == 1 )); then exit "$(<"$EXIT_CODE_FILE")"; fi
@@ -104,12 +95,12 @@ fi
 # Stage exit codes are carried by EXIT_CODE_FILE, so a failed stage still
 # reaches the log copy below instead of aborting under set -e.
 if (( $(<"$EXIT_CODE_FILE") == 0 )); then
-    $PYUFS_ENV $SHIELD_HOOK 0 || true
+    $STAGE shield_hook 0 || true
     $SHIELD || true
-    $PYUFS_ENV $SHIELD_HOOK -1 || true
+    $STAGE shield_hook -1 || true
 fi
-if (( $(<"$EXIT_CODE_FILE") == 0 )); then $PYUFS_ENV $REGRID || true; fi
-if (( $(<"$EXIT_CODE_FILE") == 0 )); then $PYUFS_ENV $FINALIZE || true; fi
+if (( $(<"$EXIT_CODE_FILE") == 0 )); then $STAGE regrid || true; fi
+if (( $(<"$EXIT_CODE_FILE") == 0 )); then $STAGE finalize || true; fi
 
 EXIT_CODE=$(<"$EXIT_CODE_FILE")
 
