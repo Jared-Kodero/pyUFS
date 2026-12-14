@@ -32,13 +32,9 @@ case "$stage" in
     shield_hook | regrid | finalize) cd "$CASE_DIR" ;;
 esac
 
-# shield_hook only logs the SHiELD step (0: before, -1: after); it never writes the exit code.
-if [[ $stage == shield_hook ]]; then
-    exec "$PYUFS_PYTHON" "$PYUFS_DIR/$script" "$@"
-fi
-
 set +e
 "$PYUFS_PYTHON" "$PYUFS_DIR/$script" "$@"
 exit_code=$?
-echo "$exit_code" > "$CASE_DIR/exit_code"
+# shield_hook only logs the SHiELD step (0: before, -1: after); it must not overwrite the model's status.
+[[ $stage == shield_hook ]] || echo "$exit_code" > "$CASE_DIR/exit_code"
 exit "$exit_code"

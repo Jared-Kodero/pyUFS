@@ -68,24 +68,21 @@ def gen_shield_container_scripts(
 def write_shield_sh(
     exe: str, log_file: Path, exit_code: Path, modules: str, launcher: str
 ) -> None:
-    template_path = state.pyufs / "launchers" / "shield.launcher"
     output_path = state.case_dir / "shield"
+    output_path.write_text(f"""#!/bin/sh
 
-    # read template
-    with open(template_path, "r") as f:
-        content = f.read()
+{modules}
 
-    # replace placeholders
-    content = content.replace("__MODULES__", str(modules))
-    content = content.replace("__CASE_DIR__", str(state.case_dir))
-    content = content.replace("__LAUNCHER__", str(launcher))
-    content = content.replace("__EXECUTABLE__", str(exe))
-    content = content.replace("__LOG_FILE__", str(log_file))
-    content = content.replace("__EXIT_CODE_FILE__", str(exit_code))
+export OMP_NUM_THREADS=1
+export OMP_DYNAMIC=FALSE
 
-    # write final script
-    with open(output_path, "w") as f:
-        f.write(content)
+cd {state.case_dir}
+
+{launcher} {exe} > {log_file} 2>&1
+exit_code=$?
+echo "$exit_code" > {exit_code}
+exit "$exit_code"
+""")
 
     # make executable
     os.chmod(output_path, 0o755)

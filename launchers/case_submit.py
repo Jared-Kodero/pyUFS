@@ -389,6 +389,7 @@ def get_config():
     resubmit_max = int(cfg["resubmit"])
     archive_data = int(bool(cfg["archive_data"]))
     archive_subdir = cfg["archive_subdir"] or ""
+
     if archive_data and not archive_subdir:
         logger.error("archive_subdir must be set when archive_data is true")
         sys.exit(1)
