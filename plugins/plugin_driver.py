@@ -33,7 +33,7 @@ CONFIGS = {
 }
 
 
-def load(path: str | Path) -> dict[str, dict]:
+def load_plug(path: str | Path) -> dict[str, dict]:
     """Read a plugins file into ``{plugin: settings}`` with the defaults filled in.
 
     A section ``true`` enables a plugin with its defaults; null, false and empty
@@ -67,10 +67,12 @@ def main() -> None:
     # A case started from restart files is a cold start that ends at segment N.
     cold = state.restart_no == 0 or bool(os.environ.get("CASE_RESTART_DIR"))
     if cold:
-        dump_yaml(load(state.plugins_config) if state.plugins_config else {}, saved)
+        dump_yaml(
+            load_plug(state.plugins_config) if state.plugins_config else {}, saved
+        )
     elif state.plugins_config and not saved.exists():
         raise FileNotFoundError(f"{saved} not found; it is written at the cold start")
-    active = load(saved) if saved.exists() else {}
+    active = load_plug(saved) if saved.exists() else {}
     if not active:
         return
 

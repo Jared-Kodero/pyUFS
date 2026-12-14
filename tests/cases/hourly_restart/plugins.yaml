@@ -6,5 +6,5 @@ sm_perturbations:
   n_sigma: -2
   soil_layers: [0, 1]
   target_var: smc
-  tiles: [9]
+  tiles: [6]
   use_climo: true

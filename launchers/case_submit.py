@@ -278,9 +278,9 @@ def get_config():
     # Imported only when used: the plugin modules load the scientific stack.
     if cfg["plugins_config"]:
         sys.path.append(str(SCRIPT_DIR.parent.parent / "plugins"))
-        from plugin_driver import load
+        from plugin_driver import load_plug
 
-        load(cfg["plugins_config"])
+        load_plug(cfg["plugins_config"])
 
     preprocess_grid_only = int(bool(cfg["preprocess_grid_only"]))
     preprocess_orog_only = int(bool(cfg["preprocess_orog_only"]))
