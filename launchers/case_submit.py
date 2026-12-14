@@ -67,11 +67,11 @@ Native or container
                                     from ``shield_image``), else 0
     CASE_PREPROCESS_USE_CONTAINER   1 when ``preprocess_use_container`` is true
                                     (UFS_UTILS and regridding run from ``preprocess_image``)
-    CASE_MODULES             ``modules`` joined by spaces, loaded by launchers/env.sh when
+    CASE_MODULES             ``modules`` joined by spaces, loaded by launchers/stage.sh when
                              CASE_PREPROCESS_USE_CONTAINER is 0
     PYUFS_PYTHON             python of pyUFS/envs/pyufs, with the env path resolved;
-                             launchers/preprocess, regrid, shield_hook and finalize
-                             run it, in container mode inside preprocess_image
+                             launchers/stage.sh runs it, in container mode inside
+                             preprocess_image
 Paths
     PYUFS_DIR, CASE_ROOT_DIR, ARCHIVE_ROOT_DIR,
     SHIELD_SIF, PREPROCESS_SIF, CONTAINERS_DIR,
@@ -343,9 +343,8 @@ def get_config():
 
     if not Path(os.path.expandvars(cfg["fix_src"])).expanduser().is_dir():
         logger.error(
-            f"fix_src not found: {cfg['fix_src']}. Link the fix directory next to "
-            + "pyUFS with: ln -s /path/to/fix ../fix && ln -s ../fix fix, or create it "
-            + "with tools/update_fix.py (README section 5.1)."
+            f"fix_src not found: {cfg['fix_src']}. Set fix_src to an existing directory, "
+            + "or create it with: python tools/update_fix.py --dest /path/to/fix"
         )
         sys.exit(1)
 

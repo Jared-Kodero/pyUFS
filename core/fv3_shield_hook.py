@@ -1,7 +1,7 @@
 """Log the SHiELD step of a segment and record it in state.yaml.
 
-Run by launchers/shield_hook, which case_run.sh calls with ``0`` before the
-SHiELD launcher and ``-1`` after it. ``-1`` reads the model exit code from
+Run by launchers/stage.sh shield_hook, which case_run.sh calls with ``0`` before
+the SHiELD launcher and ``-1`` after it. ``-1`` reads the model exit code from
 the exit_code file written by the launcher. Nothing here changes the exit code.
 """
 

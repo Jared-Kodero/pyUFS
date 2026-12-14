@@ -64,6 +64,8 @@ DATETIME
 # Convective instability
  "dynamics", "cape", "cape", "fv3_hist", "all", .true., "none", 2
  "dynamics", "cin", "cin", "fv3_hist", "all", .true., "none", 2
+ "dynamics", "max_reflectivity", "max_refl", "fv3_hist", "all", .true., "none", 2
+ "dynamics", "base_reflectivity", "base_refl", "fv3_hist", "all", .true., "none", 2
 
 # Total, convective and snow precipitation (monthly mean rates)
  "gfs_phys", "totprcpb_ave", "pr",   "fv3_hist", "all", .true., "none", 2
