@@ -36,3 +36,5 @@ dt_atmos: 150
 dt_cpld: 150
 k_split: [2]
 n_split: [6]
+
+plugins_config: plugins.yaml

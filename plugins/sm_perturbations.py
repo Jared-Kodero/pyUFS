@@ -473,8 +473,6 @@ def adjust_soil_moisture(
         else:
             climo_path = sm_clim_path
 
-        state.plugins["sm_perturbations"]["climo_file"] = str(climo_path)
-
     v = p.target_var
     for tile in p.tiles:
         filename, in_path, backup_path, ds, ice = _open_input(

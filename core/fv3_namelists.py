@@ -39,7 +39,7 @@ def restart_config():
 
 
 def create_namelists() -> None:
-    """Write the namelists. Plugins edit them afterwards with update_nml."""
+    """Write the namelists."""
     dt = state.init_datetime
 
     current_date = [dt.year, dt.month, dt.day, dt.hour, 0, 0]

@@ -82,6 +82,8 @@ $STAGE preprocess  # stage grid and IC files (if needed)
 # Preprocess-only cases stop here (the driver has logged the completion).
 if (( CASE_PREPROCESS_ONLY == 1 )); then exit "$(<"$EXIT_CODE_FILE")"; fi
 
+if (( $(<"$EXIT_CODE_FILE") == 0 )); then $STAGE plugins || true; fi
+
 if (( ${CASE_SHIELD_USE_CONTAINER:-0} == 1 )); then
     SHIELD_PREFIX="apptainer exec $SHIELD_SIF"
     SHIELD="$SHIELD_PREFIX $CASE_DIR/shield"

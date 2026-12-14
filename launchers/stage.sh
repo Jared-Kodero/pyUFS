@@ -7,11 +7,12 @@ set -e
 stage=$1
 case "$stage" in
     preprocess) script=core/driver.py ;;
+    plugins) script=plugins/plugin_driver.py ;;
     shield_hook) script=core/fv3_shield_hook.py ;;
     regrid) script=core/fv3_regrid.py ;;
     finalize) script=core/fv3_finalize_run.py ;;
     *)
-        echo "usage: stage.sh preprocess|shield_hook|regrid|finalize" >&2
+        echo "usage: stage.sh preprocess|plugins|shield_hook|regrid|finalize" >&2
         exit 2
         ;;
 esac
@@ -26,7 +27,7 @@ if (( ${CASE_PREPROCESS_USE_CONTAINER:-0} == 0 )); then
     for m in $CASE_MODULES; do module load "$m"; done
 fi
 
-# preprocess runs in the submit directory, the others in the case directory.
+# preprocess and plugins run in the submit directory, the others in the case directory.
 case "$stage" in
     shield_hook | regrid | finalize) cd "$CASE_DIR" ;;
 esac
