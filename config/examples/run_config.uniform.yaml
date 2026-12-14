@@ -1,7 +1,9 @@
 # Global uniform C96, hourly output, one 6 h segment.
 # Copy to the case directory as run_config.yaml; unset keys come from
-# config/run_config.yaml. Site paths are empty there: add
-# include: $PYUFS_DIR/config/site/oscar.yaml (or set shield_exe, fix_src, case_root, ...).
+# config/run_config.yaml. Site paths are empty there and come from the included
+# site file (or set shield_exe, fix_src, case_root, ... here).
+include: $PYUFS_DIR/config/site/oscar.yaml # or your site file
+archive_subdir: examples
 case_description: C96 control run
 shield_release: "202411" # "202411" (default) or "202604"; must match shield_exe
 init_datetime: "2026031200Z"
@@ -11,7 +13,6 @@ c_res: C96
 gtype: uniform
 levels: 64
 generate_ic_data: true
-shield_exe: /path/to/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 walltime: 12
 n_nodes: 2
 n_cpus: 96

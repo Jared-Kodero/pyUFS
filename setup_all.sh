@@ -68,10 +68,11 @@ done
 
 log() { echo "$(date '+%Y-%m-%d %H:%M') - SETUP_ALL - $*"; }
 fail() { log "ERROR - $*" >&2; exit 1; }
+purge_modules() { if command -v module >/dev/null; then module purge; fi; }
 
 # Step 1: the conda environment that runs preprocessing, regridding and the build scripts.
 if (( DO_ENV )); then
-    module purge
+    purge_modules
     log "INFO - conda env $ENV_PREFIX"
     # Use mamba or conda if installed, else the Miniconda of this user, else install it.
     CONDA_BIN=""
@@ -118,7 +119,7 @@ if (( DO_SHIELD )); then
     (( ${#RELEASES[@]} )) || RELEASES=("")   # no --release: one build with the script default
     for release in "${RELEASES[@]}"; do
         log "INFO - building SHiELD ${release:-(default release)}"
-        module purge
+        purge_modules
         python "$PYUFS_DIR/tools/build_shield.py" ${release:+--release "$release"}
     done
 fi
@@ -129,7 +130,7 @@ if (( DO_UFS )); then
 fi
 # Step 4: static fix data (orography, climatologies) used by the preprocessing.
 if (( DO_FIX )); then
-    module purge
+    purge_modules
     log "INFO - updating the fix data"
     python "$PYUFS_DIR/tools/update_fix.py"
 fi

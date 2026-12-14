@@ -158,7 +158,7 @@ def find_segment(state_file: Path, coupler: Path, resubmit: int | None = None):
 def job_names(env: dict, case_pwd: Path, member: int | None = None) -> dict:
     """Case name, case directory, job name, symlink, log file and ensemble id."""
     case_name = env["CASE_NAME"]
-    job_name = f"{case_pwd.parent.name}.{case_pwd.name}"
+    job_name = f"{case_pwd.parent.name}.{case_name}"
     symlink = case_pwd / "run"
     log_file = log_file_path(env["CASE_OUTPUT"])
     if member is not None:

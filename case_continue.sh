@@ -1,3 +1,4 @@
+#!/bin/bash
 
 # Resume the failed case in the current directory from its last good restart.
 # Ensembles: pass --ensembles (all members) or --member N [N ...] (selected).

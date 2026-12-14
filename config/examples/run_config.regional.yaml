@@ -3,6 +3,8 @@
 # The domain is centred on target_lon/target_lat and sized by idim x jdim.
 # c_res is replaced by the equivalent global resolution of the ESG grid
 # (global_equiv_resol); regional grids require halo: 3.
+include: $PYUFS_DIR/config/site/oscar.yaml # or your site file
+archive_subdir: examples
 case_description: Regional ESG domain
 shield_release: "202411" # "202411" (default) or "202604"; must match shield_exe
 init_datetime: "2026031200Z"
@@ -19,7 +21,6 @@ dely: 0.0585
 halo: 3
 levels: 64
 generate_ic_data: true
-shield_exe: /path/to/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 walltime: 12
 n_nodes: 4
 n_cpus: 192

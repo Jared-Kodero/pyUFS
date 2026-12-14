@@ -280,7 +280,7 @@ def get_config():
         sys.path.append(str(SCRIPT_DIR.parent.parent / "plugins"))
         from plugin_driver import load_plug
 
-        load_plug(cfg["plugins_config"])
+        load_plug(cfg["plugins_config"], Path.cwd())
 
     preprocess_grid_only = int(bool(cfg["preprocess_grid_only"]))
     preprocess_orog_only = int(bool(cfg["preprocess_orog_only"]))
@@ -389,6 +389,7 @@ def get_config():
     resubmit_max = int(cfg["resubmit"])
     archive_data = int(bool(cfg["archive_data"]))
     archive_subdir = cfg["archive_subdir"] or ""
+
     if archive_data and not archive_subdir:
         logger.error("archive_subdir must be set when archive_data is true")
         sys.exit(1)

@@ -1,6 +1,8 @@
 # Two telescoping nests on a C96 parent. Nest ICs default to an HRRR
 # atmosphere inside HRRR coverage; add chgres_cube_nest02.yaml (and _nest03)
 # to force GFS.
+include: $PYUFS_DIR/config/site/oscar.yaml # or your site file
+archive_subdir: examples
 case_description: Nested SHiELD case
 shield_release: "202411" # "202411" (default) or "202604"; must match shield_exe
 init_datetime: "2026031200Z"
@@ -17,7 +19,6 @@ lat_max: [60, 55]
 parent_tile: 6
 halo: 3
 generate_ic_data: true
-shield_exe: /path/to/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 walltime: 12
 n_nodes: 2
 n_cpus: 96

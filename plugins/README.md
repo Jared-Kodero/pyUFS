@@ -1,7 +1,8 @@
 # plugins: optional experiments
 
-Each plugin is one module in this folder, and each is listed in
-`plugins/plugin_driver.py`:
+Each built-in plugin is one module in this folder, listed in
+`plugins/plugin_driver.py`. Users add their own in `plugins/` of the submit directory
+(see [Adding a plugin](#adding-a-plugin)).
 
 | Plugin | Module | Settings | What it does |
 |---|---|---|---|
@@ -81,9 +82,10 @@ that can change after the cold start, such as the existence of a source file.
 ## Call order
 
 `launchers/case_run.sh` runs `launchers/stage.sh plugins` (`plugins/plugin_driver.py`) after preprocessing
-and before SHiELD. It reads `state.yaml`, runs the active plugins in the order of
-`PLUGINS`, merges their namelist changes and restages the fixed files. Plugins marked
-cold start only also run when a case is started from restart files.
+and before SHiELD. It reads `state.yaml`, runs the active built-in plugins in the order
+`pamip`, `sst_perturbation`, `sm_perturbations` and then the user plugins in the order of
+the plugins file, merges their namelist changes and restages the fixed files. Cold start
+only plugins also run when a case is started from restart files.
 
 ## What a plugin may use
 
@@ -107,10 +109,37 @@ container mode.
 
 ## Adding a plugin
 
-1. Write `plugins/<name>.py` with its settings dataclass `Config` and
-   `main(config, state)`.
-2. In `plugins/plugin_driver.py`, import the module and add it to `PLUGINS`, at the place in
-   the order where it belongs, with `True` if it runs at the cold start only.
+Put `<name>.py` in `plugins/` of the submit directory; pyUFS itself is not edited.
+
+```python
+# plugins/my_plugin.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Config:
+    value: float = 1.0
+
+
+def main(config: Config, state) -> dict[str, dict]:
+    return {"gfs_physics_nml": {"some_key": config.value}}  # a real namelist entry
+```
+
+```yaml
+# plugins.yaml
+my_plugin: {value: 2.0, apply_on_restarts: 0}
+```
+
+`main` returns namelist changes, or `None` when the plugin only edits files.
+`apply_on_restarts` selects the segments, as in `sm_perturbations`: `"all"`, a segment
+(0: cold start) or a list; unset applies nothing. The driver reads this key, so `Config`
+does not declare it. A namelist change stays in force for later segments. The
+name must differ from the built-in plugins, the modules of `core/` and installed Python packages. Each
+segment imports the file again, so do not edit it during a run. It is not archived with
+the case. In container mode the submit directory must be in `container_bindpath`.
+
+A new built-in plugin goes in this folder and is added to `CONFIGS` and `main` of
+`plugin_driver.py`.
 
 ## Derived variables
 

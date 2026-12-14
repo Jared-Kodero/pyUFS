@@ -41,13 +41,15 @@ os.environ.setdefault("PYUFS_DIR", str(Path(__file__).resolve().parent.parent))
 def handle_errors(exc_type: type, value: BaseException, tb: TracebackType) -> None:
     """Print an exception and its causes, listing only pyUFS frames."""
     core_dir = Path(__file__).resolve().parent
+    user_dir = Path(os.environ.get("SUBMIT_DIR", ".")) / "plugins"
+    code_dirs = (core_dir, core_dir.parent / "plugins", user_dir)
     exc, prefix = value, ""
 
     while exc:
         frames = [
             f
             for f in traceback.extract_tb(exc.__traceback__)
-            if Path(f.filename).resolve().is_relative_to(core_dir)
+            if any(Path(f.filename).resolve().is_relative_to(d) for d in code_dirs)
         ]
         print(f"{prefix}{type(exc).__name__}: {exc}")
         for note in getattr(exc, "__notes__", []):
