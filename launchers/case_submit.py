@@ -280,7 +280,7 @@ def get_config():
         sys.path.append(str(SCRIPT_DIR.parent.parent / "plugins"))
         from plugin_driver import load_plug
 
-        load_plug(cfg["plugins_config"])
+        load_plug(cfg["plugins_config"], Path.cwd())
 
     preprocess_grid_only = int(bool(cfg["preprocess_grid_only"]))
     preprocess_orog_only = int(bool(cfg["preprocess_orog_only"]))

@@ -524,7 +524,7 @@ def adjust_soil_moisture(
         log.info(log_entry)
 
 
-def main(config: Config, state: FV3State) -> None:
+def main(config: Config, state: FV3State) -> dict[str, dict] | None:
     """Apply soil moisture perturbations to the current input state according to the
     `sm_perturbations` section of the plugins file."""
     p = config
