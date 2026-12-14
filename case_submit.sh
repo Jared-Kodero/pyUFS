@@ -1,3 +1,4 @@
+#!/bin/bash
 # Submit the case in the current directory (the one holding run_config.yaml).
 # Requires the pyufs conda environment (see setup_all.sh).
 

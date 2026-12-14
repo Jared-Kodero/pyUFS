@@ -5,7 +5,7 @@
     python tools/build_ufs.py -j 16
 
 Build UFS_UTILS release UFS_UTILS_TAG. Load the host modules of
-config/run_config.yaml plus the build-only modules below, build the
+config/site/oscar.yaml plus the build-only modules below, build the
 NCEPLIBS libraries and every UFS_UTILS tool in /tmp/$USER/ufs_utils-<tag>, and replace
 bin/preprocessing with the result. The executables carry the library paths (RPATH) of the
 build modules, so a run needs only the host modules of run_config.yaml. Set ufs_bin_dir in
@@ -33,14 +33,12 @@ import sys
 import time
 from pathlib import Path
 
-from fv3_utils import dump_yaml
-
-# utils must be imported first: it puts core/ on sys.path for fv3_utils.
 from pyufs_links import link_parent_dir
 from utils import (
     BUILD_ROOT,
     BuildError,
     default_config,
+    dump_yaml,
     module_script,
     version_record,
 )

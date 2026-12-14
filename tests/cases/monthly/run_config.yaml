@@ -1,4 +1,5 @@
 # SBATCH OPTIONS
+include: $PYUFS_DIR/config/site/oscar.yaml
 constraint_node: null
 exclusive_node: false
 walltime: 12

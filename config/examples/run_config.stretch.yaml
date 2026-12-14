@@ -1,4 +1,6 @@
 # Stretched global C96 refined over central North America.
+include: $PYUFS_DIR/config/site/oscar.yaml # or your site file
+archive_subdir: examples
 case_description: Stretched C96 over central North America
 shield_release: "202411" # "202411" (default) or "202604"; must match shield_exe
 init_datetime: "2026031200Z"
@@ -11,7 +13,6 @@ target_lon: -96
 target_lat: 39
 levels: 64
 generate_ic_data: true
-shield_exe: /path/to/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 walltime: 12
 n_nodes: 2
 n_cpus: 96

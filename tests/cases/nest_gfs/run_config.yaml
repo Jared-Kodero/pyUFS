@@ -4,6 +4,7 @@
 # ic_source.nest02 in state.yaml is GFS. Also exercises archiving.
 
 # SBATCH OPTIONS
+include: $PYUFS_DIR/config/site/oscar.yaml
 constraint_node: null
 exclusive_node: false
 walltime: 2

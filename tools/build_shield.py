@@ -7,7 +7,7 @@
     python tools/build_shield.py --release 202604 --no-compile
 
 What the script does, in order:
- 1. Load the host modules listed in config/run_config.yaml (the same ones a run uses).
+ 1. Load the host modules listed in config/site/oscar.yaml (the same ones a run uses).
  2. Clone NOAA-GFDL/SHiELD_build in /tmp/$USER/FV3-<release>-public, which is deleted
     first, and check out the tag of the release.
  3. Run its CHECKOUT_code, which clones the model, physics, driver, FMS and FMSCoupler
@@ -41,15 +41,14 @@ import sys
 import time
 from pathlib import Path
 
-from fv3_utils import dump_yaml
-
-# utils must be imported first: it puts core/ on sys.path for fv3_utils and release.
+# utils must be imported first: it puts core/ on sys.path for release.
 from pyufs_links import link_parent_dir
 from release import DEFAULT_RELEASE, VALID_RELEASES
 from utils import (
     BUILD_ROOT,
     BuildError,
     default_config,
+    dump_yaml,
     module_script,
     version_record,
 )

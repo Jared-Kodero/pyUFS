@@ -11,9 +11,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 BUILD_ROOT = Path("/tmp") / (os.environ.get("USER") or Path.home().name)
 
-# The build scripts read the default configuration (config/run_config.yaml) through core/.
+# The build scripts read the configuration (config/) through core/.
 sys.path.insert(0, str(REPO / "core"))
-from fv3_utils import load_config
+from fv3_utils import dump_yaml, load_config  # noqa: F401 (dump_yaml is re-exported)
 
 
 class BuildError(RuntimeError):
@@ -21,11 +21,12 @@ class BuildError(RuntimeError):
 
 
 def default_config() -> dict:
-    """Repository defaults: config/run_config.yaml and its includes."""
+    """Repository defaults with the Oscar site settings (config/site/oscar.yaml)."""
     config = load_config(REPO / "config" / "run_config.yaml")
+    config |= load_config(REPO / "config" / "site" / "oscar.yaml")
     modules = config.get("modules")
     if not modules or not isinstance(modules, list):
-        raise BuildError("config/run_config.yaml: 'modules' must be a non-empty list")
+        raise BuildError("config/site/oscar.yaml: 'modules' must be a non-empty list")
     return config
 
 
