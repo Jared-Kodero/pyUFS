@@ -1,9 +1,9 @@
-"""Registry and driver of the optional experiments.
+"""Driver of the optional experiments.
 
 ``plugins_config`` of run_config.yaml names the plugins file. launchers/case_submit.py
 checks it with ``load``. Run as a script, this module reads the key from state.yaml and
-applies the file to a case that the core driver has staged. The order of PLUGINS is the
-order in which they run.
+applies the file to a case that the core driver has staged. ``main`` calls each plugin
+by name, in a fixed order.
 """
 
 import logging
@@ -26,11 +26,10 @@ from fv3_utils import dump_yaml, load_config, runtime_env_vars
 
 log = logging.getLogger("PLUGINS")
 
-# name: (module, cold start only)
-PLUGINS = {
-    "pamip": (pamip, True),
-    "sst_perturbation": (sst_perturbation, True),
-    "sm_perturbations": (sm_perturbations, False),
+CONFIGS = {
+    "pamip": pamip.Config,
+    "sst_perturbation": sst_perturbation.Config,
+    "sm_perturbations": sm_perturbations.Config,
 }
 
 
@@ -43,9 +42,9 @@ def load(path: str | Path) -> dict[str, dict]:
     path = Path(os.path.expandvars(path)).expanduser()
     plugins = {}
     for name, settings in load_config(path).items():
-        if name not in PLUGINS:
-            message = f"Unknown plugin `{name}` in {path}. Known: {tuple(PLUGINS)}."
-            if match := get_close_matches(name, PLUGINS, n=1):
+        if name not in CONFIGS:
+            message = f"Unknown plugin `{name}` in {path}. Known: {tuple(CONFIGS)}."
+            if match := get_close_matches(name, CONFIGS, n=1):
                 message += f" Did you mean {match[0]!r}?"
             raise ValueError(message)
         if settings is True:
@@ -55,7 +54,7 @@ def load(path: str | Path) -> dict[str, dict]:
         if not isinstance(settings, dict):
             raise TypeError(f"Plugin `{name}` in {path} must be a mapping.")
         try:
-            plugins[name] = asdict(PLUGINS[name][0].Config(**settings))
+            plugins[name] = asdict(CONFIGS[name](**settings))
         except TypeError as error:
             raise TypeError(f"Plugin `{name}`: {error}") from error
     return plugins
@@ -78,9 +77,21 @@ def main() -> None:
     log.info("Plugins: %s", ", ".join(active))
     state.update(runtime_env_vars())
     configure_directories(state)
-    for name, (module, cold_start_only) in PLUGINS.items():
-        if name in active and (cold or not cold_start_only):
-            update_nml(module.main(module.Config(**active[name]), state))
+
+    if cold and "pamip" in active:
+        config = pamip.Config(**active["pamip"])
+        update_nml(pamip.main(config, state))
+
+    if cold and "sst_perturbation" in active:
+        # After pamip: perturbs the SST climatology that pamip may have set
+        config = sst_perturbation.Config(**active["sst_perturbation"])
+        update_nml(sst_perturbation.main(config, state))
+
+    if "sm_perturbations" in active:
+        # After pamip: sees the sea-ice mask and soil temperature that pamip sets
+        config = sm_perturbations.Config(**active["sm_perturbations"])
+        sm_perturbations.main(config, state)
+
     update_fixed_files()  # the CO2 table follows ictm, which pamip sets
 
 

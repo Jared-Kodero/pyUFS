@@ -57,9 +57,12 @@ def archive_case(case_dir: Path, archive_dir: Path, submit_dir: Path) -> None:
     for nc_file in (case_dir / "OUTPUT").glob("*.nc"):
         shutil.copy2(nc_file, archive_dir)
     shutil.copy2(case_dir / "state.yaml", archive_dir)
+
     tool_configs = [
         f"{name}.yaml" for name in SURFACE_TOOLS if (case_dir / f"{name}.yaml").exists()
     ]
+    if (case_dir / "plugins.yaml").exists():
+        tool_configs.append("plugins.yaml")
     for name in tool_configs:
         shutil.copy2(case_dir / name, archive_dir)
 

@@ -1,0 +1,10 @@
+# Shared by every smc_dry2sigma hindcast case.
+sm_perturbations:
+  apply_on_restarts: 0
+  do_hold: false
+  method: std_shift
+  n_sigma: -2
+  soil_layers: [0, 1]
+  target_var: smc
+  tiles: [9]
+  use_climo: true
