@@ -87,13 +87,14 @@ def main() -> None:
     if not active:
         return
 
-    log.info("Plugins: %s", ", ".join(active))
     state.update(runtime_env_vars())
 
     if cold and "pamip" in active:
         config = pamip.Config(**active["pamip"])
         updates = pamip.main(config, state)
         update_nml(updates)
+        if any(updates.values()):
+            log.info("Applied pamip")
 
     if cold and "sst_perturbation" in active:
         # After pamip: perturbs the SST climatology that pamip may have set
@@ -121,6 +122,7 @@ def main() -> None:
             config = module.Config(**settings)
             updates = module.main(config, state)
             update_nml(updates)
+            log.info("Applied %s", name)
 
     update_fixed_files()  # the CO2 table follows ictm, which pamip sets
 
