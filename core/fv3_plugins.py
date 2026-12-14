@@ -1,23 +1,27 @@
 """The plugins file and the plugins of pyUFS.
 
 ``plugins_config`` in run_config.yaml names a YAML file whose sections are the plugins
-of core/plugins and their settings. The cold start reads it with ``load``, which
+of plugins/ and their settings. The cold start reads it with ``load``, which
 checks it and stores the settings with their defaults in ``state.plugins``; restarts
 and the regridding stage never read the file again. ``apply_plugins`` runs the active
 plugins in a fixed order, at the cold start and at each restart segment, after the
 namelists are written. The settings of a plugin are the ``Config`` dataclass of its
-module. See core/plugins/README.md.
+module. See plugins/README.md.
 """
 
 from __future__ import annotations
 
+import sys
 from dataclasses import asdict
 from difflib import get_close_matches
 from pathlib import Path
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))  # for plugins/
+
 from fv3_namelists import update_nml
 from fv3_state import state
 from fv3_utils import load_config
+
 from plugins.pamip import Config as pamip_config
 from plugins.pamip import main as apply_pamip
 from plugins.sm_perturbations import Config as sm_perturbations_config

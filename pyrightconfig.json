@@ -1,6 +1,7 @@
 {
   "extraPaths": [
-    "core"
+    "core",
+    "."
   ],
   "venvPath": "envs",
   "venv": "pyufs",

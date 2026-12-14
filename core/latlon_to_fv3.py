@@ -1,6 +1,6 @@
 """Regridding of regular lat/lon fields onto the tiles of the FV3 surface files.
 
-Shared by the plugins of core/plugins, ``sm_perturbations`` (soil moisture
+Shared by the plugins of plugins/, ``sm_perturbations`` (soil moisture
 climatologies), ``pamip`` (SST and sea ice) and ``sst_perturbation`` (SST):
 ``to_fv3_grid`` regrids lat/lon fields onto the tiles and ``ll_regrid`` (xESMF) lat/lon fields onto other lat/lon grids. The tile grid is the ``geolat`` and
 ``geolon`` of a tile's surface file (``fv3_utils.ic_filename``), which the caller names.

@@ -1,4 +1,4 @@
-# core/plugins: optional experiments
+# plugins: optional experiments
 
 Each plugin is one module in this folder, and each is called by name from
 `core/fv3_plugins.py`:
@@ -138,7 +138,7 @@ container mode.
 
 ## Adding a plugin
 
-1. Write `core/plugins/<name>.py` with its settings dataclass `Config` and
+1. Write `plugins/<name>.py` with its settings dataclass `Config` and
    `main(config, state)`.
 2. In `core/fv3_plugins.py`, import them as `<name>_config` and `apply_<name>`, add
    `<name>_config` to `CONFIGS` and call `apply_<name>` in `apply_plugins`, at the
