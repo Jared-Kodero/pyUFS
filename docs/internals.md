@@ -134,7 +134,7 @@ In `state.yaml`, the per-segment lists `preprocess_hours`, `shield_run_hours`, `
 
 ## Ensembles
 
-Members 2 and up receive deterministic temperature noise seeded by the case checksum, which includes the settings of every plugin. To use identical perturbations across cases, stage the same IC bundle through `model_input_dir`.
+Members 2 and up receive deterministic temperature noise seeded by the case checksum. To use identical perturbations across cases, stage the same IC bundle through `model_input_dir`.
 
 ## Building
 

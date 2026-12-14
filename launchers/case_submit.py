@@ -23,7 +23,8 @@ What this script does
 ---------------------
 1. Reads ``<cwd>/run_config.yaml`` and rejects any key that is not in
    ``config/run_config.yaml`` (a close match is suggested). YAML syntax errors
-   are reported with line and column.
+   are reported with line and column. The file named by ``plugins_config`` is
+   checked with the plugin driver.
 2. Fills every unset or null key from the default file, so a case file lists
    only what differs from the defaults.
 3. Resolves the scheduler request (see ``get_config`` and ``get_runtime_flags``)
@@ -156,10 +157,6 @@ def validate_yaml(data, path: Path):
             )
             sys.exit(1)
 
-        if key == "plugins_config" and data[key]:
-            # try loading the plugins file, with its includes
-            _ = load_or_exit(Path(data[key]))
-
 
 def get_paths(cfg: dict):
     """Resolve the host paths of a case into CASE_* style variables.
@@ -277,6 +274,13 @@ def get_config():
     # Unset or null case keys take the repository default, as in the init
     # driver (fv3_init_driver._load_initial_state).
     cfg = {**DEFAULT_CFG, **{k: v for k, v in user_cfg.items() if v is not None}}
+
+    # Imported only when used: the plugin modules load the scientific stack.
+    if cfg["plugins_config"]:
+        sys.path.append(str(SCRIPT_DIR.parent.parent / "plugins"))
+        from plugin_driver import load
+
+        load(cfg["plugins_config"])
 
     preprocess_grid_only = int(bool(cfg["preprocess_grid_only"]))
     preprocess_orog_only = int(bool(cfg["preprocess_orog_only"]))

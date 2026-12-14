@@ -364,7 +364,7 @@ pamip: {experiment: "1.6"}
 sst_perturbation: {delta: 2.0}
 ```
 
-Read once at the cold start. All settings: [`plugins/README.md`](plugins/README.md).
+Checked at submission, read once at the cold start. All settings: [`plugins/README.md`](plugins/README.md).
 
 ## 12. Time steps and MPI tasks
 

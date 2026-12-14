@@ -1,7 +1,7 @@
 # plugins: optional experiments
 
-Each plugin is one module in this folder, and each is called by name from
-`core/fv3_plugins.py`:
+Each plugin is one module in this folder, and each is listed in
+`plugins/plugin_driver.py`:
 
 | Plugin | Module | Settings | What it does |
 |---|---|---|---|
@@ -69,13 +69,10 @@ pamip: {experiment: "1.6"}
 sst_perturbation: {delta: 2.0}
 ```
 
-The settings of a plugin are the fields of the `Config` dataclass of its module. The
-cold start reads the file with `fv3_plugins.load`, which builds each `Config` from its
-section and stores the settings with their defaults in `state.plugins`, a plain dict of
-dicts saved in `state.yaml`. Restarts and the regridding stage never read the file
-again, and `fv3_plugins.apply_plugins` rebuilds each `Config` from `state.plugins`. The
-settings are part of the case checksum, which seeds the perturbations of ensemble
-members. `true` enables a plugin with its defaults; null, false and empty sections are
+The settings of a plugin are the fields of the `Config` dataclass of its module.
+`case_submit.sh` checks the file, so a bad setting stops the submission. The cold
+start takes the path from `state.yaml` and saves the settings with their defaults to
+`plugins.yaml` in the case directory, and restarts read that copy. `true` enables a plugin with its defaults; null, false and empty sections are
 dropped. An unknown plugin or setting stops the run, with the closest plugin name
 suggested. `__post_init__` of a dataclass checks only what would otherwise fail after
 grid and IC generation; it runs again at every restart, so it must not check anything
@@ -83,38 +80,10 @@ that can change after the cold start, such as the existence of a source file.
 
 ## Call order
 
-`fv3_plugins.apply_plugins` runs the active plugins in a fixed order, whatever the order
-of the plugins file:
-
-```
-cold start (init_driver)
-  fv3_plugins.load()              before grid and IC generation
-  ... grid and IC generation, compute_checksum
-  create_namelists()
-  fv3_plugins.apply_plugins()
-      pamip.main               -> update_nml
-      sst_perturbation.main    -> update_nml   perturbs the fntsfc pamip may set
-      sm_perturbations.main                    sees the sea-ice mask and stc pamip sets
-  update_table_files()
-  update_fixed_files()
-  gen_shield_run_sh()
-  save_fv3_state()
-
-restart segment (restart_driver)
-  restart_config()
-  fv3_plugins.apply_plugins()
-      sm_perturbations.main
-  update_fixed_files -> update_table_files -> link_bc_to_input -> gen_shield_run_sh
-  save_fv3_state()
-```
-
-`main(config, state)` of a plugin returns namelist changes `{group: {key: value}}`, or
-None. `update_nml` merges them into the global and nest namelists and applies the
-user's namelist override files again, so the user's files always win. The tables,
-fixed files and run script are written after the plugins, so they see the namelist
-changes (the CO2 table follows `ictm`, which pamip sets). A cold start with `CASE_RESTART_DIR` calls
-`apply_plugins` with `restart_no` 0 and then with the segment it continues, in one
-process.
+`launchers/case_run.sh` runs `launchers/stage.sh plugins` (`plugins/plugin_driver.py`) after preprocessing
+and before SHiELD. It reads `state.yaml`, runs the active plugins in the order of
+`PLUGINS`, merges their namelist changes and restages the fixed files. Plugins marked
+cold start only also run when a case is started from restart files.
 
 ## What a plugin may use
 
@@ -140,9 +109,8 @@ container mode.
 
 1. Write `plugins/<name>.py` with its settings dataclass `Config` and
    `main(config, state)`.
-2. In `core/fv3_plugins.py`, import them as `<name>_config` and `apply_<name>`, add
-   `<name>_config` to `CONFIGS` and call `apply_<name>` in `apply_plugins`, at the
-   place in the order where it belongs.
+2. In `plugins/plugin_driver.py`, import the module and add it to `PLUGINS`, at the place in
+   the order where it belongs, with `True` if it runs at the cold start only.
 
 ## Derived variables
 

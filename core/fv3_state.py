@@ -190,6 +190,7 @@ class FV3State:
     lake_cutoff: float | None = None
     add_lake: bool | None = None
     make_gsl_orog: bool | None = None
+    plugins_config: str | None = None
 
     # --- Set once at the cold start ---
     # Provenance
@@ -410,8 +411,6 @@ class FV3State:
             for i in range(len(hours) + 1)
         ]
 
-    plugins: dict[str, dict] = _dict()
-
     # --- Field access ---------------------------------------------------------
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -502,8 +501,6 @@ def compute_checksum(data: dict | FV3State, hash_keys: list | None = None) -> st
     if hash_keys is not None:
         _hash_keys += list(hash_keys)
 
-    plugins = data.get("plugins")
-
     def _normalize_for_hash(value):
         if isinstance(value, dict):
             return {
@@ -517,8 +514,6 @@ def compute_checksum(data: dict | FV3State, hash_keys: list | None = None) -> st
         return value
 
     payload = {key: _normalize_for_hash(data.get(key, None)) for key in _hash_keys}
-    if plugins:
-        payload["plugins"] = _normalize_for_hash(plugins)
     # "C96" and 96 are the same grid.
     try:
         payload["c_res"] = parse_resolution(payload["c_res"])

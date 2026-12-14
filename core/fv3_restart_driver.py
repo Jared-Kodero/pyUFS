@@ -4,7 +4,6 @@ import os
 import shutil
 from pathlib import Path
 
-import fv3_plugins
 from fv3_diag_files import update_table_files
 from fv3_dirs import configure_directories
 from fv3_fixed_files import update_fixed_files
@@ -63,9 +62,6 @@ def restart_driver() -> None:
         file.unlink()
 
     restart_config()
-    if state.plugins:
-        log.info("%s plugins: %s", state.segment_label, ", ".join(state.plugins))
-    fv3_plugins.apply_plugins()
     update_fixed_files()
     log.debug("Staging diag, field and data tables")
     update_table_files()
@@ -87,8 +83,8 @@ def stage_restart(restart_dir: Path, state_file: Path) -> None:
 
     The preprocess has rebuilt the grid, orography and initial conditions. The
     archived state.yaml is installed with the values that follow from the
-    current run_config.yaml (resubmit, fix_src and the run length) and the restart files
-    are copied to RESTART, which the restart driver promotes to INPUT.
+    current run_config.yaml (resubmit, fix_src, plugins_config and the run length) and the
+    restart files are copied to RESTART, which the restart driver promotes to INPUT.
     """
     log.info("Staging restart files from %s", restart_dir)
     log.info("Continuing at segment %d/%d", state.restart_index + 1, state.resubmit + 1)
@@ -99,6 +95,7 @@ def stage_restart(restart_dir: Path, state_file: Path) -> None:
     data = open_yaml(state_file)
     data["resubmit"] = state.resubmit
     data["fix_src"] = str(state.fix_src)
+    data["plugins_config"] = state.plugins_config
     dump_yaml(
         data,
         Path(state.case_dir) / "state.yaml",

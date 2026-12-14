@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import fv3_plugins
 import pandas as pd
 from chgres_cube import run_chgres_cube
 from cpld_gridgen import gridgen_res, run_cpld_gridgen
@@ -60,9 +59,7 @@ USER_FILES = {
 }
 
 
-def _log_initial_state(
-    plugins_path: Path | None, tool_configs: dict[str, dict]
-) -> None:
+def _log_initial_state(tool_configs: dict[str, dict]) -> None:
     if state.generate_ic_data:
         mode = "cold start, will generate grid and initial conditions"
     elif state.model_input_dir:
@@ -80,7 +77,6 @@ def _log_initial_state(
     log_release()
 
     log.info("Config file: %s", state.submit_dir / "run_config.yaml")
-    log.info("Plugins file: %s", plugins_path or "none")
     # Labels end in file, directory or executable; files, then directories, then executables.
     log.info("Submit directory: %s", state.submit_dir)
     log.info("Case directory: %s", state.case_dir)
@@ -210,8 +206,6 @@ def _load_initial_state() -> None:
         merged_config.get("shield_release")
     )
 
-    plugins_file = merged_config.pop("plugins_config", None)
-    plugins_path = None
     state.reset()
     state.update(release)
     state.update(merged_config)
@@ -239,10 +233,6 @@ def _load_initial_state() -> None:
         hours=state.forecast_hour
     )
     state.c_res = parse_resolution(state.c_res)
-    if plugins_file:
-        plugins_path = Path(os.path.expandvars(plugins_file)).expanduser().resolve()
-        # Validates the plugins, so a bad setting fails before grid and IC generation
-        state.plugins = fv3_plugins.load(plugins_path)
     tool_configs = validate_pyufs_options() if state.generate_ic_data else {}
     record_segment_start()
 
@@ -325,7 +315,7 @@ def _load_initial_state() -> None:
 
     require_minimum_cpus()
 
-    _log_initial_state(plugins_path, tool_configs)
+    _log_initial_state(tool_configs)
 
 
 def init_driver() -> None:
@@ -388,9 +378,6 @@ def init_driver() -> None:
     log.debug("Computing domain decomposition")
     calc_cpu_alloc(state.grid)
     create_namelists()
-    if state.plugins:
-        log.info("Plugins: %s", ", ".join(state.plugins))
-    fv3_plugins.apply_plugins()
     log.debug("Staging diag, field and data tables")
     update_table_files()
     update_fixed_files()
