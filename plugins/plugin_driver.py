@@ -18,7 +18,6 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "core"))
 import pamip
 import sm_perturbations
 import sst_perturbation
-from fv3_dirs import configure_directories
 from fv3_fixed_files import update_fixed_files
 from fv3_namelists import update_nml
 from fv3_state import load_fv3_state, setup_logging, state
@@ -78,7 +77,6 @@ def main() -> None:
 
     log.info("Plugins: %s", ", ".join(active))
     state.update(runtime_env_vars())
-    configure_directories(state)
 
     if cold and "pamip" in active:
         config = pamip.Config(**active["pamip"])
