@@ -34,11 +34,11 @@ The three go together (namsfc FNTSFC, FNAISC, FNMSKH), never mixed with SHiELD f
 (``plugins_config`` of run_config.yaml)::
 
     sst_sic_forcing:
-      external_sst: $PYUFS_DIR/fix/external/ESA/sst.ESACCI_1991_2020.monthly.clim.grb
-      external_sic: $PYUFS_DIR/fix/external/ESA/sic.ESACCI_1991_2020.monthly.clim.grb
-      external_mask: $PYUFS_DIR/fix/external/ESA/landmask.ESACCI.grb
+      sst_file: $PYUFS_DIR/fix/external/ESA/sst.ESACCI_1991_2020.monthly.clim.grb
+      sic_file: $PYUFS_DIR/fix/external/ESA/sic.ESACCI_1991_2020.monthly.clim.grb
+      mask_file: $PYUFS_DIR/fix/external/ESA/landmask.ESACCI.grb
 
-Usage: ``python tools/esa_sst.py`` (no options). Differences from the SHiELD set (RTG SST, CFSR ice, 1982-2012) are
+Usage: ``python tools/scripts/make_esa_sst.py`` (no options). Differences from the SHiELD set (RTG SST, CFSR ice, 1982-2012) are
 differences of data set and period, not only of climate.
 """
 
@@ -57,13 +57,13 @@ import xarray as xr
 from get_era5 import get_era5
 from scipy import ndimage
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "core"))
 import grib_io
 from latlon_to_fv3 import fill_nearest, ll_regrid
 
 log = logging.getLogger(__name__)
 
-FIX = Path(__file__).resolve().parent.parent / "fix"
+FIX = Path(__file__).resolve().parent.parent.parent / "fix"
 OUT = FIX / "external" / "ESA"
 URL = (
     "https://dap.ceda.ac.uk/neodc/eocis/data/global_and_regional/sea_surface_temperature/"

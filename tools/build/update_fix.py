@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mirror the NOAA fix datasets (am, orog, sfc_climo) and the Cartopy data into fix/.
 
-    python tools/update_fix.py [--dest /path/to/fix] [--skip-carto]
+    python tools/build/update_fix.py [--dest /path/to/fix] [--skip-carto]
 
 The newest version directory of each dataset is copied to fix/<dataset>; the raw download
 is kept in .fix_raw next to fix/ until the copy is done. Pre-generated

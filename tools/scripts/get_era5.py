@@ -9,7 +9,7 @@ from pathlib import Path
 import cdsapi
 import xarray as xr
 
-OUT = Path(__file__).resolve().parent.parent / "fix" / "external" / "ERA5"
+OUT = Path(__file__).resolve().parent.parent.parent / "fix" / "external" / "ERA5"
 TMP = Path(tempfile.gettempdir()) / getpass.getuser()
 YEARS = range(1991, 2021)
 DATASETS = {

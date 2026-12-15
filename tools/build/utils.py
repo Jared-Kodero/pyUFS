@@ -1,4 +1,4 @@
-"""Helpers shared by tools/build_shield.py and tools/build_ufs.py."""
+"""Helpers shared by tools/build/build_shield.py and tools/build/build_ufs.py."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import shlex
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent
 BUILD_ROOT = Path("/tmp") / (os.environ.get("USER") or Path.home().name)
 
 # The build scripts read the configuration (config/) through core/.

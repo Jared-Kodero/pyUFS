@@ -18,7 +18,6 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[1] / "core"))
 
 import sm_perturbations
-import sst_perturbation
 import sst_sic_forcing
 from fv3_fixed_files import update_fixed_files
 from fv3_namelists import update_nml
@@ -29,7 +28,6 @@ log = logging.getLogger("PLUGINS")
 
 CONFIGS = {
     "sst_sic_forcing": sst_sic_forcing.Config,
-    "sst_perturbation": sst_perturbation.Config,
     "sm_perturbations": sm_perturbations.Config,
 }
 
@@ -96,12 +94,6 @@ def main() -> None:
         if any(updates.values()):
             log.info("Applied sst_sic_forcing")
 
-    if cold and "sst_perturbation" in active:
-        # After sst_sic_forcing: perturbs the SST climatology that sst_sic_forcing may have set
-        config = sst_perturbation.Config(**active["sst_perturbation"])
-        updates = sst_perturbation.main(config, state)
-        update_nml(updates)
-
     if "sm_perturbations" in active:
         # After sst_sic_forcing: sees the sea-ice mask and soil temperature that sst_sic_forcing sets
         config = sm_perturbations.Config(**active["sm_perturbations"])
@@ -124,7 +116,7 @@ def main() -> None:
             update_nml(updates)
             log.info("Applied %s", name)
 
-    update_fixed_files()  # the CO2 table follows ictm, which sst_sic_forcing sets
+    update_fixed_files()  # the CO2 table follows ictm, which a plugin may set
 
 
 if __name__ == "__main__":

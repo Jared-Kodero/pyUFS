@@ -152,7 +152,7 @@ ic_grib_files:
 
 ```bash
 # ERA5 instead of GFS (needs ~/.cdsapirc; run before submitting, MARS can queue for hours)
-python tools/ecmwf_ic.py --cycle 2000060100 --fh 0 --out /data/era5_ic
+python tools/scripts/make_ecmwf_ic.py --cycle 2000060100 --fh 0 --out /data/era5_ic
 ```
 
 ```yaml
@@ -360,8 +360,7 @@ plugins_config: plugins.yaml
 
 ```yaml
 # plugins.yaml
-sst_sic_forcing: {experiment: "1.6"}
-sst_perturbation: {delta: 2.0}
+sst_sic_forcing: {sst_file: /data/sst.grb, sic_file: /data/sic.grb, mask_file: /data/mask.grb}
 ```
 
 Checked at submission, read once at the cold start. All settings: [`plugins/README.md`](plugins/README.md).
@@ -413,8 +412,8 @@ container_bindpath: ["/oscar", "/sss", "/users", "/jobtmp"]
 Images are pulled on first use (`run/image_build.log`) or in advance:
 
 ```bash
-CONTAINERS_DIR=/path/to/containers TMP_DIR=/scratch bash tools/install_images.sh preprocess shield
-FORCE=1 CONTAINERS_DIR=/path/to/containers bash tools/install_images.sh preprocess    # pull again
+CONTAINERS_DIR=/path/to/containers TMP_DIR=/scratch bash tools/build/install_images.sh preprocess shield
+FORCE=1 CONTAINERS_DIR=/path/to/containers bash tools/build/install_images.sh preprocess    # pull again
 ```
 
 ## 14. Troubleshooting
@@ -427,7 +426,7 @@ FORCE=1 CONTAINERS_DIR=/path/to/containers bash tools/install_images.sh preproce
 | Regridding | numbered files in `run/OUTPUT/` |
 
 ```bash
-python tools/update_fix.py --dest /path/to/fix   # prefetch fix data
+python tools/build/update_fix.py --dest /path/to/fix   # prefetch fix data
 export UFS_PY_FIX_REMOTE=0                       # no fix downloads (before submitting)
 (cd tests && ./submit.sh)                        # regression cases
 ```

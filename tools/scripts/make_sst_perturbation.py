@@ -1,40 +1,42 @@
-"""Apply mean and meridional-gradient SST anomalies to open-water climatology."""
+#!/usr/bin/env python3
+"""Add an anomaly to the ice-free open-water SST of a monthly SST climatology.
 
-from __future__ import annotations
+The anomaly is a mean (`--delta`) plus a meridional tilt of zero area mean
+(`--gradient`) over a latitude and longitude box with tapered edges, in the months
+`--months` or the monthly amplitudes `--seasonal-weights`. Only ocean points that
+are ice free in that month of the sea-ice file change. The SST is limited to 271.2
+to 313 K; a tilt that would leave these bounds is an error.
 
+The files are GRIB files in the format of the SHiELD climatologies. Output, in
+<root>/external/SST_PERTURBATION and written through the messages of the SST file::
+
+    <SST file name>.<tag>.grb
+
+Usage::
+
+    python tools/scripts/make_sst_perturbation.py --root /path/to/fix_src --sst-file sst.grb \
+        --sic-file sic.grb --mask-file mask.grb --delta 2 --tag jja_p2K
+
+Point sst_file of the sst_sic_forcing plugin at the output.
+"""
+
+import argparse
 import logging
-from dataclasses import dataclass, field
+import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import xarray as xr
-from fv3_utils import open_nml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "core"))
 from grib_io import open_grib, save_grib
 from latlon_to_fv3 import ll_regrid
 
-if TYPE_CHECKING:
-    from fv3_state import FV3State
-
-log = logging.getLogger("PLUGINS")
+log = logging.getLogger(__name__)
 
 AISLIM = 0.01  # Effectively ice-free, rather than the 15% sea-ice-extent threshold.
 SST_MIN_K, SST_MAX_K = 271.2, 313.0
 TINY = 1e-9
-
-
-@dataclass
-class Config:
-    """The `sst_perturbation` section."""
-
-    delta: float  # K added to open-water SST; negative cools
-    months: list[int] = field(default_factory=lambda: [6, 7, 8])  # calendar months
-    lat: list[float] = field(default_factory=lambda: [50.0, 80.0])  # [south, north]
-    # [west, east], 0 to 360, west > east wraps the date line; None: all
-    lon: list[float] | None = None
-    taper: float = 5.0  # degrees over which the change rises from 0 at the box edge
-    gradient_k_per_degree: float = 0.0  # K per degree latitude, zero area mean
-    seasonal_weights: list[float] | None = None  # 12 monthly amplitudes, replace months
 
 
 def _ramp(edge: xr.DataArray, taper: float) -> xr.DataArray:
@@ -131,15 +133,27 @@ def _on_grid(field: xr.DataArray, grid: xr.DataArray) -> xr.DataArray:
     return field.assign_coords(lat=grid.lat, lon=grid.lon)
 
 
-def write_perturbed_sst(config: Any, *, state: Any, namsfc: dict) -> str:
-    """Write the perturbed SST climatology to FIXED/sst_perturbation and return the
-    namsfc path of the new file. The source is never modified."""
-    case = Path(state.case_dir)
-    source = case / namsfc["fntsfc"]
-    tree, node, variable, native, sst = _monthly(source)
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--root", type=Path, required=True, help="fix_src directory")
+    parser.add_argument("--sst-file", type=Path, required=True)
+    parser.add_argument("--sic-file", type=Path, required=True)
+    parser.add_argument("--mask-file", type=Path, required=True)
+    parser.add_argument("--tag", required=True, help="added to the output file name")
+    parser.add_argument("--delta", type=float, required=True, help="K, negative cools")
+    parser.add_argument("--months", type=int, nargs="+", default=[6, 7, 8])
+    parser.add_argument("--lat", type=float, nargs=2, default=[50.0, 80.0])
+    parser.add_argument("--lon", type=float, nargs=2, help="west east, 0 to 360")
+    parser.add_argument("--taper", type=float, default=5.0, help="degrees")
+    parser.add_argument("--gradient", type=float, default=0.0, help="K per degree")
+    parser.add_argument("--seasonal-weights", type=float, nargs=12)
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
+
+    tree, node, variable, native, sst = _monthly(args.sst_file)
     sst = sst.assign_coords(lon=sst.lon % 360.0)
-    sic = _on_grid(_monthly(case / namsfc["fnaisc"])[-1], sst)
-    mask = open_grib(case / namsfc["fnmskh"]).leaves[0]
+    sic = _on_grid(_monthly(args.sic_file)[-1], sst)
+    mask = open_grib(args.mask_file).leaves[0]
     land = next(iter(mask.data_vars.values())).squeeze(drop=True)
     land = _on_grid(land.rename(latitude="lat", longitude="lon").load(), sst)
 
@@ -147,33 +161,29 @@ def write_perturbed_sst(config: Any, *, state: Any, namsfc: dict) -> str:
         sst,
         sic,
         land,
-        delta=config.delta,
-        months=config.months,
-        lat=config.lat,
-        lon=config.lon,
-        taper=config.taper,
-        gradient_k_per_degree=config.gradient_k_per_degree,
-        seasonal_weights=config.seasonal_weights,
+        delta=args.delta,
+        months=args.months,
+        lat=args.lat,
+        lon=args.lon,
+        taper=args.taper,
+        gradient_k_per_degree=args.gradient,
+        seasonal_weights=args.seasonal_weights,
     )
     node[variable] = native.copy(data=new.values[:, np.newaxis])
 
-    name = Path(namsfc["fntsfc"]).with_suffix("").name + ".sstpert.grb"
-    destination = Path(state.fix) / "sst_perturbation" / name
+    destination = (
+        args.root.resolve()
+        / "external"
+        / "SST_PERTURBATION"
+        / f"{args.sst_file.stem}.{args.tag}.grb"
+    )
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.unlink(missing_ok=True)
-    save_grib(tree, destination, source)
+    save_grib(tree, destination, args.sst_file)
     log.info(
-        "SST climatology perturbed, largest change %.2f K: %s",
-        float(abs(new - sst).max()),
-        destination,
+        "Wrote %s, largest change %.2f K", destination, float(abs(new - sst).max())
     )
-    return f"FIXED/sst_perturbation/{name}"
 
 
-def main(config: Config, state: FV3State) -> dict[str, dict]:
-    """At the cold start, write a perturbed copy of the SST climatology the namelist
-    points at and point namsfc at the copy. Restart segments keep the file and the
-    namelist."""
-    namsfc = open_nml(Path(state.case_dir) / "input.nml")["namsfc"]
-    fntsfc = write_perturbed_sst(config, state=state, namsfc=namsfc)
-    return {"namsfc": {"fntsfc": fntsfc}}
+if __name__ == "__main__":
+    main()
