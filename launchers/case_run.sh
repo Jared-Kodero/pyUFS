@@ -37,7 +37,7 @@ IMAGES=()
 if (( ${CASE_SHIELD_USE_CONTAINER:-0} == 1 )); then IMAGES+=(shield); fi
 if (( ${CASE_PREPROCESS_USE_CONTAINER:-0} == 1 )); then IMAGES+=(preprocess); fi
 if (( ${#IMAGES[@]} )); then
-    bash "$PYUFS_DIR/tools/install_images.sh" "${IMAGES[@]}" > "$CASE_DIR/image_build.log" 2>&1
+    bash "$PYUFS_DIR/tools/build/install_images.sh" "${IMAGES[@]}" > "$CASE_DIR/image_build.log" 2>&1
 fi
 
 # CREATE SYMLINK TO CASE_DIR

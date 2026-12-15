@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build SHiELD for the current pyUFS release using the Oscar toolchain.
 
-    python tools/build_shield.py                    # default release, repro, 32bit, pic, cleanall
-    python tools/build_shield.py --release 202411 --comp prod
-    python tools/build_shield.py --release 202604 --comp debug --fflags "-fcheck=all"
-    python tools/build_shield.py --release 202604 --no-compile
+    python tools/build/build_shield.py                    # default release, repro, 32bit, pic, cleanall
+    python tools/build/build_shield.py --release 202411 --comp prod
+    python tools/build/build_shield.py --release 202604 --comp debug --fflags "-fcheck=all"
+    python tools/build/build_shield.py --release 202604 --no-compile
 
 What the script does, in order:
  1. Load the host modules listed in config/site/oscar.yaml (the same ones a run uses).

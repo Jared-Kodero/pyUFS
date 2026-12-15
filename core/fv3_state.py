@@ -26,15 +26,15 @@ log_format = "%(asctime)s - %(name)-10s - %(levelname)-7s - %(message)s"
 
 
 def setup_logging() -> None:
-    """Configure the root logger of the workflow processes, in UTC (marked Z).
+    """Configure the root logger of the workflow processes, in the local time of the
+    node (zone abbreviation shown).
 
     Called by the entry points, not at import, so importing a module never replaces
     the handlers of the importing program.
     """
-    logging.Formatter.converter = time.gmtime  # log times in UTC
     logging.basicConfig(
         format=log_format,
-        datefmt="%Y-%m-%d %H:%M:%SZ",
+        datefmt="%Y-%m-%d %H:%M:%S %Z",
         level=logging.INFO,
         handlers=[logging.StreamHandler()],
         force=True,

@@ -18,7 +18,7 @@ remotely. Downloads are written to a temporary name and renamed into place,
 so concurrent cases sharing a fix tree do not see partial files. Set
 ``UFS_PY_FIX_REMOTE=0`` to disable remote lookups.
 
-Used at run time only. ``tools/update_fix.py`` is a separate, self-contained
+Used at run time only. ``tools/build/update_fix.py`` is a separate, self-contained
 tool that mirrors the whole fix tree in advance.
 """
 
@@ -98,7 +98,7 @@ LAKE_FILES = ("GlobalLakeStatus.dat", "GlobalLakeDepth.dat")
 LOCAL_ONLY_HINTS = {
     "am/mld_DR003_c1m_reg2.0.grb": "GFDL fvGFS_INPUT_DATA (not in the NOAA bucket)",
     "external/ERA5/": "fix_src/external/ERA5 (built locally from ERA5)",
-    "external/CARTOPY/": "tools/update_fix.py (Cartopy Natural Earth download)",
+    "external/CARTOPY/": "tools/build/update_fix.py (Cartopy Natural Earth download)",
 }
 
 

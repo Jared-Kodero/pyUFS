@@ -8,15 +8,15 @@
 # At least one argument is required; with none the script aborts. --all runs every step,
 # and the --skip-* options leave individual steps out.
 #
-# 1. Conda env: creates <parent of pyUFS>/envs/pyufs from tools/env.yaml, linked as
+# 1. Conda env: creates <parent of pyUFS>/envs/pyufs from tools/build/env.yaml, linked as
 #    pyUFS/envs. Miniconda is installed under $HOME/miniconda3 when neither mamba
 #    nor conda is found.
-# 2. SHiELD: tools/build_shield.py, installed in <parent>/bin (pyUFS/bin) as
+# 2. SHiELD: tools/build/build_shield.py, installed in <parent>/bin (pyUFS/bin) as
 #    <release>.fv3.public_SHiELD_nh.repro.32bit.gnu.x with a .manifest.yaml beside it.
 #    --release takes one or more releases (--release 202411 202604); SHiELD is built once
 #    per release, in the order given. Without --release the build script default is used.
-# 3. UFS_UTILS: tools/build_ufs.py, installed in <parent>/bin/preprocessing with manifest.yaml.
-# 4. Fix data: tools/update_fix.py, written to <parent>/fix (pyUFS/fix).
+# 3. UFS_UTILS: tools/build/build_ufs.py, installed in <parent>/bin/preprocessing with manifest.yaml.
+# 4. Fix data: tools/build/update_fix.py, written to <parent>/fix (pyUFS/fix).
 #
 # Afterwards set shield_exe (with the matching shield_release) and ufs_bin_dir in
 # run_config.yaml; the build scripts print the paths. The conda env runs the Python
@@ -94,18 +94,18 @@ if (( DO_ENV )); then
         CONDA_BIN="$MINICONDA_DIR/bin/conda"
     fi
 
-    # Create the environment, or bring an existing one in line with tools/env.yaml.
+    # Create the environment, or bring an existing one in line with tools/build/env.yaml.
     mkdir -p "$ENV_DIR"
     if [ -x "$ENV_PREFIX/bin/python" ]; then
-        "$CONDA_BIN" env update --prefix "$ENV_PREFIX" --file "$PYUFS_DIR/tools/env.yaml" --prune --yes
+        "$CONDA_BIN" env update --prefix "$ENV_PREFIX" --file "$PYUFS_DIR/tools/build/env.yaml" --prune --yes
     else
-        "$CONDA_BIN" env create --prefix "$ENV_PREFIX" --file "$PYUFS_DIR/tools/env.yaml" --yes
+        "$CONDA_BIN" env create --prefix "$ENV_PREFIX" --file "$PYUFS_DIR/tools/build/env.yaml" --yes
     fi
     [ -x "$ENV_PREFIX/bin/python" ] || fail "$ENV_PREFIX/bin/python missing after the env build"
     # Fail now, not in a later job, if the environment is broken.
     "$ENV_PREFIX/bin/python" -c "import dask.array, f90nml, xarray, xesmf, cfgrib, cartopy, yaml" \
         || fail "the conda env does not import its core packages; rebuild it: rm -rf $ENV_PREFIX and rerun"
-    "$ENV_PREFIX/bin/python" "$PYUFS_DIR/tools/pyufs_links.py"
+    "$ENV_PREFIX/bin/python" "$PYUFS_DIR/tools/build/pyufs_links.py"
 fi
 
 # The build scripts below run with the Python of this environment.
@@ -113,26 +113,26 @@ fi
 export PATH="$ENV_PREFIX/bin:$PATH"
 export CONDA_PREFIX="$ENV_PREFIX"
 
-# Step 2: build SHiELD (the longest step; tools/build_shield.py describes each stage).
+# Step 2: build SHiELD (the longest step; tools/build/build_shield.py describes each stage).
 # One build per release, sequentially; a failing build aborts the script (set -e).
 if (( DO_SHIELD )); then
     (( ${#RELEASES[@]} )) || RELEASES=("")   # no --release: one build with the script default
     for release in "${RELEASES[@]}"; do
         log "INFO - building SHiELD ${release:-(default release)}"
         purge_modules
-        python "$PYUFS_DIR/tools/build_shield.py" ${release:+--release "$release"}
+        python "$PYUFS_DIR/tools/build/build_shield.py" ${release:+--release "$release"}
     done
 fi
 # Step 3: UFS_UTILS (chgres_cube, orog, make_hgrid, ...) for native preprocessing.
 if (( DO_UFS )); then
     log "INFO - building UFS_UTILS"
-    python "$PYUFS_DIR/tools/build_ufs.py" ${UFS_ARGS[@]+"${UFS_ARGS[@]}"}
+    python "$PYUFS_DIR/tools/build/build_ufs.py" ${UFS_ARGS[@]+"${UFS_ARGS[@]}"}
 fi
 # Step 4: static fix data (orography, climatologies) used by the preprocessing.
 if (( DO_FIX )); then
     purge_modules
     log "INFO - updating the fix data"
-    python "$PYUFS_DIR/tools/update_fix.py"
+    python "$PYUFS_DIR/tools/build/update_fix.py"
 fi
 
 log "INFO - done; set shield_exe (with its shield_release) and ufs_bin_dir in run_config.yaml to the paths printed above"

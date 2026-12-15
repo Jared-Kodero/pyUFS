@@ -148,7 +148,7 @@ def run_cmd(
 
 
 def ufs_utils_version(ufs_bin_dir: object) -> str:
-    """UFS_UTILS release recorded by tools/build_ufs.py in <ufs_bin_dir>/manifest.yaml."""
+    """UFS_UTILS release recorded by tools/build/build_ufs.py in <ufs_bin_dir>/manifest.yaml."""
     manifest = Path(os.path.expandvars(str(ufs_bin_dir or ""))) / "manifest.yaml"
     try:
         release = open_yaml(manifest).get("ufs_utils")

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build all UFS_UTILS tools, natively on Oscar.
 
-    python tools/build_ufs.py
-    python tools/build_ufs.py -j 16
+    python tools/build/build_ufs.py
+    python tools/build/build_ufs.py -j 16
 
 Build UFS_UTILS release UFS_UTILS_TAG. Load the host modules of
 config/site/oscar.yaml plus the build-only modules below, build the

@@ -6,59 +6,81 @@ Each built-in plugin is one module in this folder, listed in
 
 | Plugin | Module | Settings | What it does |
 |---|---|---|---|
-| `pamip` | `pamip.py`, `pamip_registry.yaml` | `pamip.Config` | PAMIP SST and sea-ice boundary conditions, and user SST, sea-ice and land-mask files |
-| `sst_perturbation` | `sst_perturbation.py` | `sst_perturbation.Config` | SST anomaly added to the SST climatology the namelist points at |
+| `sst_sic_forcing` | `sst_sic_forcing.py` | `sst_sic_forcing.Config` | SST, sea-ice and land-mask climatologies that replace the SHiELD ones, with the namelist settings that go with them |
 | `sm_perturbations` | `sm_perturbations.py` | `sm_perturbations.Config` | Perturbations of the soil state at the cold start and at restart segments |
 
 ## Examples
 
-PAMIP experiment 1.6. Download the forcing files into `fix_src` first:
+The SST and sea-ice files are made once, by a tool, and the plugin applies them. For PAMIP
+experiment 1.6, download the forcing files, then add the change of the experiment (1.6 minus the
+control 1.1) to your baseline files. The output goes to `<fix_src>/external/PAMIP`, named after the
+baseline file and the experiment:
 
 ```bash
-python tools/get_pamip.py --root /path/to/fix --experiment 1.6
+python tools/scripts/get_pamip.py --experiment 1.6
+python tools/scripts/make_pamip_forcing.py --experiment 1.6
 ```
+
+`--root` defaults to the `fix` directory of pyUFS and the baseline files to the ESA files in
+`<root>/external/ESA`. Pass `--root`, `--sst-file`, `--sic-file` and `--mask-file` to use others,
+for example the SHiELD files below.
+
+The baseline files are GRIB files in the format of the SHiELD climatologies. The SHiELD ones are
+`RTGSST.1982.2012.monthly.clim.grb`, `CFSR.SEAICE.1982.2012.monthly.clim.grb` and
+`seaice_newland.grb` in the `am` directory of `fix_src`. Then point the plugin at the new files.
+`namelist` holds namelist groups that the plugin applies with the files (the values
+here are a slab ocean that restores to the climatology, with the CO2 of 2005):
 
 ```yaml
-pamip:
-  experiment: "1.6"        # quoted; see pamip_registry.yaml
-  baseline: pamip          # pamip (default) | shield | external
-  fields: both             # both | sst | sic
+sst_sic_forcing:
+  sst_file: /path/to/fix_src/external/PAMIP/sst.monthly.clim.PAMIP_1.6.grb
+  sic_file: /path/to/fix_src/external/PAMIP/sic.monthly.clim.PAMIP_1.6.grb
+  mask_file: /data/mask.grb            # the mask of the baseline
+  namelist:
+    namsfc: {faiss: 0, fsics: 0, fsicl: 0}
+    gfs_physics_nml:
+      use_ext_sst: false
+      nstf_name: [0, 0, 1, 0, 5]
+      do_ocean: true
+      disable_radiation_quasi_sea_ice: true
+      ictm: 20050                      # fixed CO2 of the year 2005
+    ocean_nml:
+      ocean_option: SOM
+      mld_option: obs
+      mld_obs_ratio: 1.0
+      restore_method: 1
+      sst_restore_tscale: 90.0
+      start_lat: -90.0
+      end_lat: 90.0
+      maxlat: 90.0
 ```
 
-Your own SST, sea-ice and land-mask files (GRIB, in the format of the SHiELD climatologies):
+The control uses the baseline files themselves for `sst_file`, `sic_file` and `mask_file`, with the
+same `namelist`. Without `namelist` the plugin only replaces the files.
 
-```yaml
-pamip:
-  baseline: external
-  external_sst: /data/sst.grib
-  external_sic: /data/sic.grib
-  external_mask: /data/mask.grib
+A +2 K summer SST anomaly over 50-80°N (`--lon` is west and east, 0 to 360, west > east wraps;
+omit it for all longitudes) is made the same way. The output goes to
+`<fix_src>/external/SST_PERTURBATION`, and `sst_file` of the plugin points at it:
+
+```bash
+python tools/scripts/make_sst_perturbation.py --root /path/to/fix_src --sst-file /data/sst.grb \
+    --sic-file /data/sic.grb --mask-file /data/mask.grb --tag jja_p2K \
+    --delta 2 --months 6 7 8 --lat 50 80 --lon 300 30 --taper 5
 ```
 
-+2 K summer SST anomaly over 50-80°N (`delta` is required):
-
-```yaml
-sst_perturbation:
-  delta: 2.0
-  months: [6, 7, 8]
-  lat: [50.0, 80.0]
-  lon: [300.0, 30.0]       # 0-360; west > east wraps; omit for all longitudes
-  taper: 5.0
-```
-
-Soil moisture shifted by one standard deviation in the top two layers, at the cold start only:
+Soil moisture shifted by one standard deviation in the top two layers (indices 0 and 1), at the cold start only:
 
 ```yaml
 sm_perturbations:
   target_var: smc          # smc | slc | stc
-  soil_layers: [1, 2]
+  soil_layers: [0, 1]      # 0-based indices: 0 = 0-10 cm, 1 = 10-40 cm, 2 = 40-100 cm, 3 = 100-200 cm
   tiles: [1, 2, 3, 4, 5, 6]
   method: std_shift        # std_shift | mean_shift | anom_shift | constant_fill | climo_mean
   n_sigma: 1.0
   apply_on_restarts: [0]   # "all", a segment or a list; unset applies nothing
 ```
 
-Each method needs its setting: `std_shift` `n_sigma`, `mean_shift` `mean_scale`, `anom_shift` `anom_scale`, `constant_fill` `fill_value`, `climo_mean` `climo_file`. `sst_perturbation` and `sm_perturbations` have required settings, so `name: true` works only for `pamip`, and without `experiment` or `baseline: external` it changes nothing.
+Each method needs its setting: `std_shift` `n_sigma`, `mean_shift` `mean_scale`, `anom_shift` `anom_scale`, `constant_fill` `fill_value`, `climo_mean` `climo_file`. `sst_sic_forcing` and `sm_perturbations` have required settings, so `name: true` works for neither.
 
 ## Plugins file
 
@@ -66,8 +88,7 @@ Each method needs its setting: `std_shift` `n_sigma`, `mean_shift` `mean_scale`,
 and their settings:
 
 ```yaml
-pamip: {experiment: "1.6"}
-sst_perturbation: {delta: 2.0}
+sst_sic_forcing: {sst_file: /data/sst.grb, sic_file: /data/sic.grb, mask_file: /data/mask.grb}
 ```
 
 The settings of a plugin are the fields of the `Config` dataclass of its module.
@@ -83,7 +104,7 @@ that can change after the cold start, such as the existence of a source file.
 
 `launchers/case_run.sh` runs `launchers/stage.sh plugins` (`plugins/plugin_driver.py`) after preprocessing
 and before SHiELD. It reads `state.yaml`, runs the active built-in plugins in the order
-`pamip`, `sst_perturbation`, `sm_perturbations` and then the user plugins in the order of
+`sst_sic_forcing`, `sm_perturbations` and then the user plugins in the order of
 the plugins file, merges their namelist changes and restages the fixed files. Cold start
 only plugins also run when a case is started from restart files.
 
@@ -104,7 +125,7 @@ A plugin imports from `core/` only the library modules `fv3_utils`, `grib_io` an
 Everything else a plugin produces is a file: staged inputs, boundary files, perturbed
 soil state. Restart segments of running cases read these files by name, so keep their
 names and paths. Log with `logging.getLogger("PLUGINS")`. A plugin's packages must be
-in `envs/pyufs` (`tools/env.yaml`), which runs the Python stages in native and
+in `envs/pyufs` (`tools/build/env.yaml`), which runs the Python stages in native and
 container mode.
 
 ## Adding a plugin

@@ -12,7 +12,7 @@ GFS file (``external_model: GFS``), so no ``chgres_cube`` setting changes.
 
 Usage::
 
-    python tools/ecmwf_ic.py --cycle 2000060100 --fh 0 --out /data/era5_ic
+    python tools/scripts/make_ecmwf_ic.py --cycle 2000060100 --fh 0 --out /data/era5_ic
 
 writes ``/data/era5_ic/GFS.2000060100Z.f000.0p25deg.ECMWF.grib2``; the GFS
 template and the ERA5 downloads are kept in ``/data/era5_ic/download``. The
@@ -96,10 +96,10 @@ import pandas as pd
 import xarray as xr
 from scipy.ndimage import distance_transform_edt
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "core"))
 from grib_io import open_grib, save_grib
 
-log = logging.getLogger("ecmwf_ic")
+log = logging.getLogger("make_ecmwf_ic")
 
 # GFS 0.25 degree files: NOAA AWS S3, then NCAR GDEX (the sources of
 # core/fv3_ic_data.get_ic_data).

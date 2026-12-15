@@ -348,7 +348,7 @@ def get_config():
     if not Path(os.path.expandvars(cfg["fix_src"])).expanduser().is_dir():
         logger.error(
             f"fix_src not found: {cfg['fix_src']}. Set fix_src to an existing directory, "
-            + "or create it with: python tools/update_fix.py --dest /path/to/fix"
+            + "or create it with: python tools/build/update_fix.py --dest /path/to/fix"
         )
         sys.exit(1)
 
