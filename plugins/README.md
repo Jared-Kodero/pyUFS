@@ -17,10 +17,13 @@ control 1.1) to your baseline files. The output goes to `<fix_src>/external/PAMI
 baseline file and the experiment:
 
 ```bash
-python tools/scripts/get_pamip.py --root /path/to/fix_src --experiment 1.6
-python tools/scripts/make_pamip_forcing.py --root /path/to/fix_src --experiment 1.6 \
-    --sst-file /data/sst.grb --sic-file /data/sic.grb --mask-file /data/mask.grb
+python tools/scripts/get_pamip.py --experiment 1.6
+python tools/scripts/make_pamip_forcing.py --experiment 1.6
 ```
+
+`--root` defaults to the `fix` directory of pyUFS and the baseline files to the ESA files in
+`<root>/external/ESA`. Pass `--root`, `--sst-file`, `--sic-file` and `--mask-file` to use others,
+for example the SHiELD files below.
 
 The baseline files are GRIB files in the format of the SHiELD climatologies. The SHiELD ones are
 `RTGSST.1982.2012.monthly.clim.grb`, `CFSR.SEAICE.1982.2012.monthly.clim.grb` and

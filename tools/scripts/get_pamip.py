@@ -89,8 +89,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--root",
         type=Path,
-        required=True,
-        help="fix_src directory of the case (fix_src in run_config.yaml); files go to <root>/external/PAMIP",
+        default=Path(__file__).resolve().parent.parent.parent / "fix",
+        help="fix_src directory (default: <pyUFS>/fix); files go to <root>/external/PAMIP",
     )
     parser.add_argument(
         "--experiment",

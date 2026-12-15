@@ -38,6 +38,13 @@ from latlon_to_fv3 import fill_nearest, ll_regrid
 
 log = logging.getLogger(__name__)
 
+FIX = Path(__file__).resolve().parent.parent.parent / "fix"
+ESA_FILES = {
+    "sst": "sst.ESACCI_1991_2020.monthly.clim.grb",
+    "sic": "sic.ESACCI_1991_2020.monthly.clim.grb",
+    "mask": "landmask.ESACCI.grb",
+}
+
 REGISTRY = Path(__file__).resolve().parent / "pamip_registry.yaml"
 CONTROL = "1.1"
 FIELDS = ("sst", "sic")
@@ -234,20 +241,35 @@ def plot_change(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--root", type=Path, required=True, help="fix_src directory")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=FIX,
+        help="fix_src directory (default: <pyUFS>/fix)",
+    )
     parser.add_argument(
         "--experiment",
         required=True,
         choices=list(yaml.safe_load(REGISTRY.read_text())["experiments"]),
     )
     parser.add_argument("--fields", nargs="+", choices=FIELDS, default=list(FIELDS))
-    parser.add_argument("--sst-file", type=Path, required=True)
-    parser.add_argument("--sic-file", type=Path, required=True)
-    parser.add_argument("--mask-file", type=Path, required=True)
+    parser.add_argument(
+        "--sst-file", type=Path, help="default: <root>/external/ESA/<ESA sst file>"
+    )
+    parser.add_argument(
+        "--sic-file", type=Path, help="default: <root>/external/ESA/<ESA sic file>"
+    )
+    parser.add_argument(
+        "--mask-file", type=Path, help="default: <root>/external/ESA/<ESA mask file>"
+    )
     args = parser.parse_args()
+    args.root = args.root.resolve()
+    for key, name in ESA_FILES.items():
+        if getattr(args, f"{key}_file") is None:
+            setattr(args, f"{key}_file", args.root / "external" / "ESA" / name)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
     add_change(
-        args.root.resolve(),
+        args.root,
         args.experiment,
         args.fields,
         args.sst_file.resolve(),

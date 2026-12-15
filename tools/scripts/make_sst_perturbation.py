@@ -34,6 +34,13 @@ from latlon_to_fv3 import ll_regrid
 
 log = logging.getLogger(__name__)
 
+FIX = Path(__file__).resolve().parent.parent.parent / "fix"
+ESA_FILES = {
+    "sst": "sst.ESACCI_1991_2020.monthly.clim.grb",
+    "sic": "sic.ESACCI_1991_2020.monthly.clim.grb",
+    "mask": "landmask.ESACCI.grb",
+}
+
 AISLIM = 0.01  # Effectively ice-free, rather than the 15% sea-ice-extent threshold.
 SST_MIN_K, SST_MAX_K = 271.2, 313.0
 TINY = 1e-9
@@ -135,10 +142,21 @@ def _on_grid(field: xr.DataArray, grid: xr.DataArray) -> xr.DataArray:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--root", type=Path, required=True, help="fix_src directory")
-    parser.add_argument("--sst-file", type=Path, required=True)
-    parser.add_argument("--sic-file", type=Path, required=True)
-    parser.add_argument("--mask-file", type=Path, required=True)
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=FIX,
+        help="fix_src directory (default: <pyUFS>/fix)",
+    )
+    parser.add_argument(
+        "--sst-file", type=Path, help="default: <root>/external/ESA/<ESA sst file>"
+    )
+    parser.add_argument(
+        "--sic-file", type=Path, help="default: <root>/external/ESA/<ESA sic file>"
+    )
+    parser.add_argument(
+        "--mask-file", type=Path, help="default: <root>/external/ESA/<ESA mask file>"
+    )
     parser.add_argument("--tag", required=True, help="added to the output file name")
     parser.add_argument("--delta", type=float, required=True, help="K, negative cools")
     parser.add_argument("--months", type=int, nargs="+", default=[6, 7, 8])
@@ -148,6 +166,10 @@ def main() -> None:
     parser.add_argument("--gradient", type=float, default=0.0, help="K per degree")
     parser.add_argument("--seasonal-weights", type=float, nargs=12)
     args = parser.parse_args()
+    args.root = args.root.resolve()
+    for key, name in ESA_FILES.items():
+        if getattr(args, f"{key}_file") is None:
+            setattr(args, f"{key}_file", args.root / "external" / "ESA" / name)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
 
     tree, node, variable, native, sst = _monthly(args.sst_file)
@@ -172,7 +194,7 @@ def main() -> None:
     node[variable] = native.copy(data=new.values[:, np.newaxis])
 
     destination = (
-        args.root.resolve()
+        args.root
         / "external"
         / "SST_PERTURBATION"
         / f"{args.sst_file.stem}.{args.tag}.grb"
