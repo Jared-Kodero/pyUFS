@@ -7,6 +7,7 @@ where <root> is the fix_src directory of the case, and listed in <root>/external
 
 import argparse
 import csv
+import logging
 from pathlib import Path
 
 import intake_esgf
@@ -17,6 +18,9 @@ from intake_esgf.exceptions import NoSearchResults
 VARIABLES = ("tos", "tosbcs", "siconc")
 ERAS = ("CMIP6", "CMIP6Plus", "CMIP7", "CMIP7Plus")
 FIELDS = ("mip_era", "source_id", "variable_id", "status", "file", "detail")
+
+
+log = logging.getLogger(__name__)
 
 
 def search(era: str) -> list[tuple[str, str]]:
@@ -44,6 +48,7 @@ def search(era: str) -> list[tuple[str, str]]:
 
 
 def main(argv: list[str] | None = None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--root",
@@ -69,11 +74,11 @@ def main(argv: list[str] | None = None) -> None:
                 writer.writerow(
                     {"mip_era": era, "status": "search_error", "detail": str(exc)}
                 )
-                print(f"ERROR AMIP/{era} search: {exc}", flush=True)
+                log.info(f"ERROR AMIP/{era} search: {exc}")
                 continue
             if not pairs:
                 writer.writerow({"mip_era": era, "status": "not_indexed"})
-                print(f"NONE  AMIP/{era}: no matching datasets indexed", flush=True)
+                log.info(f"NONE  AMIP/{era}: no matching datasets indexed")
                 continue
             for source, variable in pairs:
                 found += 1
@@ -89,15 +94,15 @@ def main(argv: list[str] | None = None) -> None:
                                 "file": str(output.relative_to(root)),
                             }
                         )
-                        print(f"{status.upper():10} {output}", flush=True)
+                        log.info(f"{status.upper():10} {output}")
                 except Exception as exc:  # noqa: BLE001
                     failures += 1
                     writer.writerow(
                         {**entry, "status": "download_error", "detail": str(exc)}
                     )
-                    print(f"ERROR AMIP/{era}/{source}/{variable}: {exc}", flush=True)
+                    log.info(f"ERROR AMIP/{era}/{source}/{variable}: {exc}")
     failures += not found
-    print(f"AMIP: {found} source-variable datasets; {failures} errors", flush=True)
+    log.info(f"AMIP: {found} source-variable datasets; {failures} errors")
     if failures:
         raise SystemExit(1)
 

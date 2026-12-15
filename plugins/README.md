@@ -33,9 +33,9 @@ here are a slab ocean that restores to the climatology, with the CO2 of 2005):
 
 ```yaml
 sst_sic_forcing:
-  sst_file: /path/to/fix_src/external/PAMIP/sst.monthly.clim.PAMIP_1.6.grb
-  sic_file: /path/to/fix_src/external/PAMIP/sic.monthly.clim.PAMIP_1.6.grb
-  mask_file: /data/mask.grb            # the mask of the baseline
+  sst_file: /path/to/fix_src/external/PAMIP/sst.ESACCI_1991_2020.monthly.clim.PAMIP_1.6.grb
+  sic_file: /path/to/fix_src/external/PAMIP/sic.ESACCI_1991_2020.monthly.clim.PAMIP_1.6.grb
+  mask_file: /path/to/fix_src/external/ESA/landmask.ESACCI.grb   # the mask of the baseline
   namelist:
     namsfc: {faiss: 0, fsics: 0, fsicl: 0}
     gfs_physics_nml:
@@ -58,15 +58,31 @@ sst_sic_forcing:
 The control uses the baseline files themselves for `sst_file`, `sic_file` and `mask_file`, with the
 same `namelist`. Without `namelist` the plugin only replaces the files.
 
-A +2 K summer SST anomaly over 50-80°N (`--lon` is west and east, 0 to 360, west > east wraps;
-omit it for all longitudes) is made the same way. The output goes to
-`<fix_src>/external/SST_PERTURBATION`, and `sst_file` of the plugin points at it:
+To write the `namelist` once, put it in a file of its own and `include` it from each plugins file.
+Mappings merge key by key, so the plugins file adds the file keys to the included section:
+
+```yaml
+# plugins_1.6.yaml
+include: namelist_som.yaml  # holds sst_sic_forcing: {namelist: {...}}
+sst_sic_forcing:
+  sst_file: /path/to/sst.PAMIP_1.6.grb
+  sic_file: /path/to/sic.PAMIP_1.6.grb
+  mask_file: /path/to/landmask.grb
+```
+
+An idealized polar SST warming, with consistent sea-ice retreat, is made the same way. The
+output goes to `<fix_src>/external/SST_PERTURBATION`; `sst_file` and `sic_file` of the plugin
+point at it and `mask_file` at the mask of the baseline. Here 3 K at the pole and 0.2 less sea
+ice, both half at 70°N, in June to August (half in May and September):
 
 ```bash
-python tools/scripts/make_sst_perturbation.py --root /path/to/fix_src --sst-file /data/sst.grb \
-    --sic-file /data/sic.grb --mask-file /data/mask.grb --tag jja_p2K \
-    --delta 2 --months 6 7 8 --lat 50 80 --lon 300 30 --taper 5
+python tools/scripts/make_sst_perturbation.py --tag polar3K_jja --polar-warming 3 \
+    --ice-perturbation -0.2 --half-latitude 70 --months 6 7 8 --hemispheres north
 ```
+
+`--ice-perturbation` (default 0), `--half-latitude` (default 70), `--months` (default all) and
+`--hemispheres` (`north` by default, `south` or `both`) are optional. The script docstring gives
+the profile and the sea-ice rule.
 
 Soil moisture shifted by one standard deviation in the top two layers (indices 0 and 1), at the cold start only:
 

@@ -797,7 +797,7 @@ def main() -> None:
     era = retrieve_era5(cycle + pd.Timedelta(hours=args.fh), download / "ERA5")
     output = out / f"GFS.{cycle:%Y%m%d%H}Z.f{args.fh:03d}.0p25deg.ECMWF.grib2"
     build_gfs_from_ecmwf(gfs, era["ml"], era["ml_surface"], era["sfc"], output)
-    print(output)
+    log.info(output)
 
 
 if __name__ == "__main__":

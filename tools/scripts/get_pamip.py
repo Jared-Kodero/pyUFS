@@ -6,9 +6,9 @@ Files are stored, with their original names, in <root>/external/PAMIP/<source_id
 """
 
 import argparse
+import logging
 import os
 import shutil
-import sys
 from pathlib import Path
 
 import intake_esgf
@@ -21,6 +21,9 @@ PROJECTS = (
     "input4mips",
 )  # the ESGF index spells some datasets in lower case
 REGISTRY = Path(__file__).resolve().parent / "pamip_registry.yaml"
+
+
+log = logging.getLogger(__name__)
 
 
 def download(era: str, target: str, source: str, variable: str) -> list[Path]:
@@ -85,6 +88,7 @@ def needed(experiments: list[str] | None) -> list[tuple[str, str, str]]:
 
 
 def main(argv: list[str] | None = None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--root",
@@ -119,10 +123,10 @@ def main(argv: list[str] | None = None) -> None:
                 raise FileNotFoundError(f"{name} is not in the index")
             for path in paths:
                 output = directory / source / variable / path.name
-                print(f"{store(path, output).upper():10} {output}", flush=True)
+                log.info(f"{store(path, output).upper():10} {output}")
         except Exception as exc:  # noqa: BLE001
             failures += 1
-            print(f"ERROR {source}/{variable}: {exc}", file=sys.stderr, flush=True)
+            log.error(f"ERROR {source}/{variable}: {exc}")
     if failures:
         raise SystemExit(1)
 

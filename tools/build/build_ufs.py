@@ -25,6 +25,7 @@ What the script does, in order:
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import shlex
 import shutil
@@ -100,6 +101,9 @@ echo "netcdf: $NETCDF"
 echo "esmf: $ESMFMKFILE"
 echo "loaded modules: ${LOADEDMODULES//:/ }"
 """
+
+
+log = logging.getLogger(__name__)
 
 
 def bash(script: str, *, cwd: Path | None = None, live: bool = True) -> str:
@@ -226,6 +230,7 @@ def write_manifest(
 
 
 def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "-j",
@@ -245,13 +250,12 @@ def main() -> int:
             + 'export CC=mpicc CXX=mpicxx FC=mpif90 NetCDF_ROOT="$NETCDF"\n'
         )
 
-        print(
-            f"modules: {', '.join(modules)}; build only: {', '.join(BUILD_MODULES)}",
-            flush=True,
+        log.info(
+            f"modules: {', '.join(modules)}; build only: {', '.join(BUILD_MODULES)}"
         )
         toolchain = bash(build_env + PREFLIGHT, live=False).strip().splitlines()
         for line in toolchain:
-            print(f"    {line}")
+            log.info(f"    {line}")
 
         tree = BUILD_ROOT / f"ufs_utils-{UFS_UTILS_TAG}"
         deps, prefix = tree / "deps", tree / "install"
@@ -262,7 +266,7 @@ def main() -> int:
         sources = {}
         for name, lib in LIBS.items():
             tag, options = lib["tag"], lib.get("options", [])
-            print(f"building {name} {tag}", flush=True)
+            log.info(f"building {name} {tag}")
             src = tree / "src" / name
             url = f"https://github.com/NOAA-EMC/NCEPLIBS-{name}.git"
             sources[name] = {"tag": tag, "commit": clone(url, tag, src)}
@@ -271,7 +275,7 @@ def main() -> int:
             )
 
         # Step 3: build UFS_UTILS (some tools need its ccpp-physics submodule).
-        print(f"building UFS_UTILS {UFS_UTILS_TAG}", flush=True)
+        log.info(f"building UFS_UTILS {UFS_UTILS_TAG}")
         src = tree / "src" / "UFS_UTILS"
         sources["UFS_UTILS"] = {
             "tag": UFS_UTILS_TAG,
@@ -280,7 +284,7 @@ def main() -> int:
         bash("git submodule update -q --init --depth 1 ccpp-physics", cwd=src)
         # The RPATH lets the executables find their libraries without the build modules.
         rpath = link_dirs(build_env)
-        print(f"    install RPATH: {rpath}")
+        log.info(f"    install RPATH: {rpath}")
         options = [
             "-DCMAKE_INSTALL_BINDIR=exec",
             "-DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON",
@@ -303,7 +307,7 @@ def main() -> int:
             raise BuildError(f"not built: {', '.join(missing)}")
 
         # Only the run_config.yaml modules are loaded at run time, so nothing may be missing.
-        print("checking shared libraries with the run-time modules", flush=True)
+        log.info("checking shared libraries with the run-time modules")
         check_libraries(run_modules, exec_dir)
 
         # Step 5: record the build, then replace bin/preprocessing with it.
@@ -313,11 +317,11 @@ def main() -> int:
 
         dest = link_parent_dir("bin", create=True) / "preprocessing"
         install_dir(exec_dir, dest)
-        print(f"installed {dest}", flush=True)
-        print(f"    set ufs_bin_dir: {dest}")
+        log.info(f"installed {dest}")
+        log.info(f"    set ufs_bin_dir: {dest}")
         return 0
     except (BuildError, OSError, ValueError) as error:
-        print(f"\nERROR: {error}", file=sys.stderr)
+        log.error("%s", error)
         return 1
 
 

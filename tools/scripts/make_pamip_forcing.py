@@ -3,9 +3,10 @@
 
 The change is the experiment minus the control 1.1 of tools/scripts/pamip_registry.yaml, read from the
 files that tools/scripts/get_pamip.py stores in <root>/external/PAMIP. It is regridded to the grid of each
-baseline file and added at ocean points of the mask file (lakes of fewer than 500 grid cells count
-as land). Sea ice is clipped to 0 to 1 and SST to the lowest baseline SST of the month and 313 K.
-A field that is not in --fields keeps its baseline values.
+baseline file and added at ocean points of the mask file (water bodies smaller than 2e5 km2, such
+as the Great Lakes, count as land; the Caspian and the Black Sea do not). Sea ice is clipped to
+0 to 1 and SST to the lowest baseline SST of the month and 313 K. A field that is not in --fields
+keeps its baseline values.
 
 The baseline files are GRIB files in the format of the SHiELD climatologies (RTGSST, CFSR.SEAICE,
 seaice_newland, or the files of tools/scripts/make_esa_sst.py). Output, in <root>/external/PAMIP and written
@@ -31,6 +32,8 @@ import numpy as np
 import xarray as xr
 import yaml
 from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "core"))
 from grib_io import open_grib, save_grib
@@ -50,7 +53,8 @@ CONTROL = "1.1"
 FIELDS = ("sst", "sic")
 SST_MIN_K, SST_MAX_K = 271.2, 313.0
 LAND_FLAG = 1.0
-LAKE_CELLS = 500
+LAKE_KM2 = 2.0e5  # above Lake Michigan-Huron (1.2e5), below the Caspian (3.7e5)
+R_EARTH_KM = 6371.0
 
 
 def read_change(
@@ -75,6 +79,7 @@ def read_change(
             )
             if not path.is_file():
                 raise FileNotFoundError(f"PAMIP file {path} not found.")
+            log.info("Reading the %s %s: %s", role, kind, path)
             with xr.open_dataset(
                 path, decode_times=xr.coders.CFDatetimeCoder(use_cftime=True)
             ) as ds:
@@ -88,6 +93,28 @@ def read_change(
     return change
 
 
+def load_land(mask_file: Path) -> xr.DataArray:
+    """Land mask (1 on land) on longitudes 0 to 360, with water bodies smaller than LAKE_KM2 as
+    land. Water bodies continue across the 0/360 meridian."""
+    node = open_grib(mask_file).leaves[0]
+    land = next(iter(node.data_vars.values())).squeeze(drop=True)
+    land = land.rename(latitude="lat", longitude="lon")
+    land = land.assign_coords(lon=land.lon % 360.0).sortby(["lat", "lon"]).load()
+    labels, count = ndimage.label(land.values < 0.5)
+    seam = (labels[:, 0] > 0) & (labels[:, -1] > 0)
+    links = coo_matrix(
+        (np.ones(seam.sum()), (labels[seam, 0], labels[seam, -1])),
+        shape=(count + 1, count + 1),
+    )
+    labels = np.where(labels > 0, connected_components(links)[1][labels] + 1, 0)
+    cell = np.cos(np.deg2rad(land.lat)) * R_EARTH_KM**2
+    cell = cell * np.deg2rad(np.diff(land.lat)[0]) * np.deg2rad(np.diff(land.lon)[0])
+    area = ndimage.sum(
+        cell.broadcast_like(land).values, labels, np.arange(labels.max() + 1)
+    )
+    return land.where((labels == 0) | (area[labels] >= LAKE_KM2), 1.0)
+
+
 def add_change(
     root: Path,
     experiment: str,
@@ -98,16 +125,17 @@ def add_change(
 ) -> None:
     """Write the baseline files with the change of the experiment added."""
     family = yaml.safe_load(REGISTRY.read_text())["experiments"][experiment]["family"]
+    log.info(
+        "PAMIP %s minus %s (control) for %s", experiment, CONTROL, ", ".join(fields)
+    )
+    log.info("root: %s", root)
+    log.info("baseline SST: %s", sst_file)
+    log.info("baseline SIC: %s", sic_file)
+    log.info("land mask: %s", mask_file)
     change = read_change(root, experiment, fields)
 
-    node = open_grib(mask_file).leaves[0]
-    land = next(iter(node.data_vars.values())).squeeze(drop=True)
-    land = land.rename(latitude="lat", longitude="lon")
-    land = land.assign_coords(lon=land.lon % 360.0).sortby(["lat", "lon"]).load()
-    labels, count = ndimage.label(land.values < 0.5)
-    size = ndimage.sum(labels > 0, labels, np.arange(1, count + 1))
-    lake = land.copy(data=np.isin(labels, 1 + np.flatnonzero(size < LAKE_CELLS)))
-    land = land.where(~lake, 1.0)
+    log.info("Reading the land mask and masking water bodies")
+    land = load_land(mask_file)
     ocean_pamip = ll_regrid(land, change["sic"]) < 0.5
     change["sic"] = change["sic"].where(ocean_pamip)
     change["sst"] = change["sst"].where(ocean_pamip)
@@ -139,6 +167,7 @@ def add_change(
             .load()
         )
         grid = base[kind].assign_coords(lon=base[kind].lon % 360.0)
+        log.info("Regridding the %s change to the baseline grid (slow for SST)", kind)
         new = fill_nearest(ll_regrid(change[kind], grid)).assign_coords(
             lat=base[kind].lat, lon=base[kind].lon
         )
@@ -160,6 +189,7 @@ def add_change(
                 (base[kind] + new).clip(freezing, SST_MAX_K).where(inside, base[kind])
             )
 
+        log.info("Writing the %s file", kind)
         names[kind] = f"{template.stem}.{tag}.grb"
         node[variable] = native.copy(data=out[kind].values[:, np.newaxis])
         destination = out_dir / names[kind]

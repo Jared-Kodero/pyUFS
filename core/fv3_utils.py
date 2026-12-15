@@ -271,6 +271,27 @@ def _include_chain(stack: tuple[Path, ...]) -> str:
     return "".join(f"\n\tincluded from {path}" for path in reversed(stack[:-1]))
 
 
+def _merge(base: dict, over: dict, *, strict: bool, where: str = "") -> dict:
+    """``base`` with ``over`` on top; nested mappings merge key by key.
+
+    A null value in ``over`` keeps the value of ``base``. With ``strict`` two
+    different values of one key raise ValueError.
+    """
+    merged = dict(base)
+    for key, value in over.items():
+        if value is None and key in base:
+            continue
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            merged[key] = _merge(
+                base[key], value, strict=strict, where=f"{where}{key}."
+            )
+        elif strict and key in base and base[key] != value:
+            raise ValueError(f"{where}{key}")
+        else:
+            merged[key] = value
+    return merged
+
+
 def resolve_includes(
     conf: dict,
     conf_path: Path | str,
@@ -282,8 +303,9 @@ def resolve_includes(
     ``include`` is a path or a list of paths, expanded for ``$VARS`` and ``~``
     and taken relative to the directory of ``conf_path``; it may be nested.
     Non-null keys of ``conf`` win over included keys; a null key keeps the included
-    value. Two includes that set the same
-    key to different values raise ValueError, as does a circular include. An
+    value. Mappings merge key by key, so a plugin section can take its ``namelist``
+    from an include and its files from the including file. Two includes that set
+    the same key to different values raise ValueError, as does a circular include. An
     include that does not exist raises ValueError. ``conf`` itself is
     not modified.
     """
@@ -312,15 +334,15 @@ def resolve_includes(
         included = resolve_includes(
             open_yaml(include_path) or {}, include_path, stack=stack
         )
-        conflicts = [k for k in base.keys() & included.keys() if base[k] != included[k]]
-        if conflicts:
+        try:
+            base = _merge(base, included, strict=True)
+        except ValueError as error:
             raise ValueError(
-                f"Key(s) {conflicts} in {include_path} are already set by an earlier include of {conf_path}"
-            )
-        base.update(included)
+                f"Key {error} in {include_path} is already set by an earlier include of {conf_path}"
+            ) from None
     # A null key (``fix_src: null`` in the defaults) is unset: it does not hide the
     # value of an include.
-    return base | {k: v for k, v in conf.items() if v is not None or k not in base}
+    return _merge(base, conf, strict=False)
 
 
 def load_config(

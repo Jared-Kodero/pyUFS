@@ -33,6 +33,7 @@ crash backtrace names functions and lines.
 from __future__ import annotations
 
 import argparse
+import logging
 import re
 import shlex
 import shutil
@@ -58,6 +59,9 @@ COMP_MODES = ("repro", "prod", "debug")
 SHIELD_BUILD_URL = "https://github.com/NOAA-GFDL/SHiELD_build.git"
 
 
+log = logging.getLogger(__name__)
+
+
 def run(
     cmd: list[str],
     *,
@@ -71,7 +75,7 @@ def run(
     Otherwise its output is captured, for the git and toolchain queries.
     """
     if not quiet:
-        print(f"$ {shlex.join(cmd)}", flush=True)
+        log.info(f"$ {shlex.join(cmd)}")
     if live:
         result = subprocess.run(cmd, cwd=cwd, check=False)
         if result.returncode:
@@ -180,6 +184,7 @@ echo "loaded modules: ${{LOADEDMODULES//:/ }}"
 
 
 def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
     args = parse_args()
 
     try:
@@ -191,7 +196,7 @@ def main() -> int:
 
         # Step 1: check that the modules load before anything is downloaded.
         module_lines = module_script(modules)
-        print(f"{tag}; modules: {', '.join(modules)}", flush=True)
+        log.info(f"{tag}; modules: {', '.join(modules)}")
         run(["bash", "-c", module_lines], quiet=True)
 
         # Step 2: clone SHiELD_build into a fresh tree and check out the release tag.
@@ -201,7 +206,7 @@ def main() -> int:
         shutil.rmtree(tree, ignore_errors=True)
         tree.mkdir(parents=True)
 
-        print("checking out SHiELD", flush=True)
+        log.info("checking out SHiELD")
         run(["git", "clone", SHIELD_BUILD_URL, str(build)], live=True)
         git(build, "checkout", "-q", tag)
 
@@ -228,14 +233,14 @@ def main() -> int:
             "FMS": variables["fms_release"],
             "FMSCoupler": variables["fms_c_release"],
         }
-        print("verifying source tags", flush=True)
+        log.info("verifying source tags")
         for name, wanted in expected.items():
             actual = git(src / name, "tag", "--points-at", "HEAD").splitlines()
             if wanted not in actual:
                 raise BuildError(
                     f"{name}: expected tag {wanted} at HEAD; found {actual}"
                 )
-            print(f"{name}: {wanted}", flush=True)
+            log.info(f"{name}: {wanted}")
 
         # The manifest starts with what is known before compiling.
         manifest = {
@@ -267,7 +272,7 @@ def main() -> int:
         if content.count(old) == 1:
             affinity.write_text(content.replace(old, "pid_t gettid(void)", 1))
             patches.append("FMS/affinity/affinity.c: remove static from gettid")
-            print("patched FMS/affinity/affinity.c", flush=True)
+            log.info("patched FMS/affinity/affinity.c")
         elif not re.search(r"(?m)^\s*pid_t gettid\(void\)", content):
             raise BuildError(f"unrecognized gettid declaration in {affinity}")
         manifest["patches"] = patches
@@ -279,12 +284,12 @@ def main() -> int:
             gnu_mk.write_text(
                 gnu_mk.read_text() + f"\nFFLAGS += {args.fflags.strip()}\n"
             )
-            print(f"added to FFLAGS in {gnu_mk}: {args.fflags.strip()}", flush=True)
+            log.info(f"added to FFLAGS in {gnu_mk}: {args.fflags.strip()}")
 
         # Step 5: write the build environment, then check the toolchain in it.
         env_file = build / "site" / "environment.gnu.sh"
         env_file.write_text(environment_script(module_lines, args.avx_level))
-        print(f"wrote {env_file}", flush=True)
+        log.info(f"wrote {env_file}")
 
         toolchain = (
             run(["bash", "-c", preflight_script(env_file)], quiet=True)
@@ -292,7 +297,7 @@ def main() -> int:
             .splitlines()
         )
         for line in toolchain:
-            print(line, flush=True)
+            log.info(line)
         match = re.search(r"^gfortran: (\d+)", "\n".join(toolchain), re.MULTILINE)
         if match is None or int(match.group(1)) < 10:
             raise BuildError("gfortran 10 or later is required")
@@ -305,18 +310,14 @@ def main() -> int:
 
         if args.no_compile:
             dump_yaml(manifest, tree / "manifest.yaml")
-            print(f"--no-compile: sources in {src}", flush=True)
-            print(
-                f"would run in {build / 'Build'}: {shlex.join(compile_cmd)}", flush=True
-            )
-            print(f"would install bin/{exe_name}", flush=True)
-            print(
-                f"manifest of the checked sources: {tree / 'manifest.yaml'}", flush=True
-            )
+            log.info(f"--no-compile: sources in {src}")
+            log.info(f"would run in {build / 'Build'}: {shlex.join(compile_cmd)}")
+            log.info(f"would install bin/{exe_name}")
+            log.info(f"manifest of the checked sources: {tree / 'manifest.yaml'}")
             return 0
 
         # Step 6: compile; the executable must be newer than this step's start.
-        print(f"compiling SHiELD ({args.comp})", flush=True)
+        log.info(f"compiling SHiELD ({args.comp})")
         started = time.time()
         run(compile_cmd, cwd=build / "Build", live=True)
         exe = build / "Build" / "bin" / f"SHiELD_nh.{args.comp}.{args.bit}.gnu.x"
@@ -333,14 +334,12 @@ def main() -> int:
         manifest["built"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         manifest_path = dest.with_name(dest.name + ".manifest.yaml")
         dump_yaml(manifest, manifest_path)
-        print(f"installed {dest}", flush=True)
-        print(f"manifest {manifest_path}", flush=True)
-        print(
-            f"set shield_exe: {dest} (with shield_release: {args.release})", flush=True
-        )
+        log.info(f"installed {dest}")
+        log.info(f"manifest {manifest_path}")
+        log.info(f"set shield_exe: {dest} (with shield_release: {args.release})")
         return 0
     except (BuildError, OSError, ValueError) as error:
-        print(f"\nERROR: {error}", file=sys.stderr)
+        log.error("%s", error)
         return 1
 
 
