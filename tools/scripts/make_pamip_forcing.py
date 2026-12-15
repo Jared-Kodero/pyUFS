@@ -10,7 +10,9 @@ keeps its baseline values.
 
 The baseline files are GRIB files in the format of the SHiELD climatologies (RTGSST, CFSR.SEAICE,
 seaice_newland, or the files of tools/scripts/make_esa_sst.py). Output, in <root>/external/PAMIP and written
-through the messages of the baseline files, with a figure of the change of each field::
+through the messages of the baseline files, with two figures of the change of each field (the
+monthly maps, <file name>_change.png, and the annual and JJA mean maps with the zonal mean over
+ocean, <file name>_mean_change.png)::
 
     <SST file name>.PAMIP_<experiment>[_sst|_sic].grb
     <SIC file name>.PAMIP_<experiment>[_sst|_sic].grb
@@ -152,7 +154,7 @@ def add_change(
         tag = f"{tag}_{fields[0]}"
     out_dir = root / "external" / family
     out_dir.mkdir(parents=True, exist_ok=True)
-    out, base, names = {}, {}, {}
+    out, base, names, oceans = {}, {}, {}, {}
 
     for kind, template in (("sst", sst_file), ("sic", sic_file)):
         tree = open_grib(template)
@@ -175,6 +177,7 @@ def add_change(
             ll_regrid(land, grid).assign_coords(lat=base[kind].lat, lon=base[kind].lon)
             < 0.5
         )
+        oceans[kind] = ocean
 
         if kind == "sic":
             out[kind] = (
@@ -199,6 +202,7 @@ def add_change(
 
     try:
         plot_change(root, out, base, names, out_dir)
+        plot_mean_change(root, out, base, oceans, names, out_dir)
     except Exception:
         log.exception("Change figure failed; continuing")
 
@@ -267,6 +271,81 @@ def plot_change(
             dpi=300,
             bbox_inches="tight",
         )
+
+
+def plot_mean_change(
+    root: Path,
+    out: dict[str, xr.DataArray],
+    base: dict[str, xr.DataArray],
+    oceans: dict[str, xr.DataArray],
+    names: dict[str, str],
+    out_dir: Path,
+) -> None:
+    """One figure per field: maps of the annual and JJA mean change, and the zonal mean
+    change over ocean points by latitude for the annual, JJA and DJF means."""
+    import cartopy
+    import cartopy.crs as ccrs
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    carto = root / "external" / "CARTOPY"
+    if carto.is_dir():
+        cartopy.config["pre_existing_data_dir"] = carto
+        cartopy.config["data_dir"] = carto
+    seasons = {"annual": range(1, 13), "JJA": (6, 7, 8), "DJF": (12, 1, 2)}
+    for kind, cmap, label in (
+        ("sst", "RdBu_r", "SST change (K)"),
+        ("sic", "RdBu", "Sea-ice fraction change"),
+    ):
+        diff = (out[kind] - base[kind]).sortby("lat")
+        mean = {k: diff.sel(month=list(m)).mean("month") for k, m in seasons.items()}
+        step = max(diff.sizes["lon"] // 720, 1)
+        top = max(
+            float(abs(mean["annual"]).quantile(0.999)),
+            float(abs(mean["JJA"]).quantile(0.999)),
+            1e-3,
+        )
+        unit = 10.0 ** np.floor(np.log10(top))
+        limit = np.ceil(top / unit) * unit
+        fig = plt.figure(figsize=(13, 4.2), layout="constrained")
+        grid = fig.add_gridspec(1, 3, width_ratios=[1, 1, 0.8])
+        image = None
+        for column, season in enumerate(("annual", "JJA")):
+            ax = fig.add_subplot(grid[column], projection=ccrs.Robinson())
+            field = mean[season].coarsen(lat=step, lon=step, boundary="trim").mean()
+            field = field.assign_coords(lon=(field.lon + 180.0) % 360.0 - 180.0)
+            image = field.sortby("lon").plot(
+                ax=ax,
+                x="lon",
+                y="lat",
+                transform=ccrs.PlateCarree(),
+                cmap=cmap,
+                vmin=-limit,
+                vmax=limit,
+                rasterized=True,
+                add_colorbar=False,
+            )
+            ax.coastlines(linewidth=0.4)
+            ax.set_title(f"{season} mean")
+        fig.colorbar(
+            image, ax=fig.axes[:2], orientation="horizontal", label=label, shrink=0.6
+        )
+        ax = fig.add_subplot(grid[2])
+        for season, change in mean.items():
+            zonal = change.where(oceans[kind]).mean("lon")
+            ax.plot(zonal.lat, zonal, label=season)
+        ax.axhline(0.0, color="0.6", linewidth=0.8)
+        ax.set_xlabel("Latitude")
+        ax.set_ylabel(label)
+        ax.set_xlim(-90, 90)
+        ax.set_title("Zonal mean over ocean")
+        ax.legend()
+        stem = names[kind].removesuffix(".grb")
+        fig.suptitle(stem)
+        fig.savefig(out_dir / f"{stem}_mean_change.png", dpi=300, bbox_inches="tight")
+        plt.close(fig)
 
 
 def main() -> None:

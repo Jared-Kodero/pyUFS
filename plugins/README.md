@@ -81,11 +81,10 @@ python tools/scripts/make_sst_perturbation.py --tag polar3K_jja --polar-warming 
 ```
 
 `--ice-perturbation` (default 0), `--half-latitude` (default 70), `--months` (default all) and
-`--hemispheres` (`north` by default, `south` or `both`) are optional. `--fields` (`sst`, `sic`;
-default both) selects the files that are changed and written: with `--fields sst` the sea ice is not
-touched and no ice file is written, with `--fields sic` the ice changes by `--ice-perturbation`
-alone (`--polar-warming` is then not needed). Point the plugin at the baseline for a field that is
-not written. The script docstring gives the profile and the sea-ice rule.
+`--hemispheres` (`north` by default, `south` or `both`) are optional. `--fields` (`sst`, `sic`; default both) selects the fields that change: with `--fields sst` the sea
+ice is not touched and with `--fields sic` it changes by `--ice-perturbation` alone (`--polar-warming`
+is then not needed). Both files are always written, the unchanged one with its baseline values.
+The script docstring gives the profile and the sea-ice rule.
 
 Soil moisture shifted by one standard deviation in the top two layers (indices 0 and 1), at the cold start only:
 

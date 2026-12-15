@@ -17,14 +17,14 @@ it to the freezing point instead.
 
 The files are GRIB files in the format of the SHiELD climatologies. Output, in
 <root>/external/SST_PERTURBATION and written through the messages of the baseline files, one
-file for each of --fields (sst, sic; default both)::
+SST file and one SIC file, both always written::
 
     <SST file name>.<tag>.grb
     <SIC file name>.<tag>.grb
 
-The sea ice is limited by the warmed SST only when both fields are changed. With --fields sic the
-ice changes by --ice-perturbation alone; with --fields sst only the SST is warmed and no ice file
-is written.
+--fields (sst, sic; default both) selects the fields that change; the other is written with its
+baseline values. The sea ice is limited by the warmed SST only when both fields are changed. With
+--fields sic the ice changes by --ice-perturbation alone; with --fields sst only the SST is warmed.
 
 Usage::
 
@@ -32,8 +32,11 @@ Usage::
         --sic-file sic.grb --mask-file mask.grb --tag polar3K --polar-warming 3 \\
         [--fields sst sic] [--ice-perturbation -0.2] [--half-latitude 70] [--months 6 7 8] [--hemispheres north]
 
-Point sst_file and sic_file of the sst_sic_forcing plugin at the output (the baseline for a field
-that is not written) and mask_file at the mask file. The control uses the baseline files with the same namelist.
+A figure <file name>_mean_change.png of each field is written beside them: maps of the annual and
+JJA mean change and the zonal mean change over ocean for the annual, JJA and DJF means.
+
+Point sst_file and sic_file of the sst_sic_forcing plugin at the output and mask_file at the mask
+file. The control uses the baseline files with the same namelist.
 """
 
 import argparse
@@ -47,7 +50,7 @@ import xarray as xr
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "core"))
 from grib_io import open_grib, save_grib
 from latlon_to_fv3 import ll_regrid
-from make_pamip_forcing import ESA_FILES, FIX, LAND_FLAG, load_land
+from make_pamip_forcing import ESA_FILES, FIX, LAND_FLAG, load_land, plot_mean_change
 
 log = logging.getLogger(__name__)
 
@@ -119,7 +122,7 @@ def main() -> None:
         nargs="+",
         choices=FIELDS,
         default=list(FIELDS),
-        help="fields to change and write (default: both); the other file is not written",
+        help="fields to change (default: both); both files are always written",
     )
     parser.add_argument(
         "--polar-warming", type=float, default=0.0, help="K added at the pole"
@@ -160,20 +163,17 @@ def main() -> None:
     log.info("baseline SIC: %s", args.sic_file)
     log.info("land mask: %s", args.mask_file)
     land = load_land(args.mask_file)
-    out = {}
+    sst, sic = _monthly(args.sst_file), _monthly(args.sic_file)
+    t0, c0 = sst[-1], sic[-1]
+    t1, c1 = t0, c0
 
     if "sst" in args.fields:
         log.info("Warming the SST")
-        sst = _monthly(args.sst_file)
-        t0 = sst[-1]
         warming = args.polar_warming * polar_profile(t0.lat, args)
         t1 = t0 + warming.where(_on_grid(land, t0) < 0.5, 0.0)
-        out["sst"] = (args.sst_file, sst, t1)
 
     if "sic" in args.fields:
         log.info("Changing the sea ice")
-        sic = _monthly(args.sic_file)
-        c0 = sic[-1]
         profile = polar_profile(c0.lat, args)
         c1 = (c0 + args.ice_perturbation * profile).clip(0.0, c0)
         if "sst" in args.fields:  # the warmed SST limits the ice
@@ -183,11 +183,14 @@ def main() -> None:
             )
             c1 = xr.where(args.polar_warming * profile > 0, np.fmin(c1, c_max), c1)
         c1 = c1.where((_on_grid(land, c0) < 0.5) & (c0 <= LAND_FLAG), c0)
-        out["sic"] = (args.sic_file, sic, c1)
 
     out_dir = args.root / "external" / "SST_PERTURBATION"
     out_dir.mkdir(parents=True, exist_ok=True)
-    for path, (tree, node, variable, native, old), new in out.values():
+    changed, baseline, names = {}, {}, {}
+    for kind, path, (tree, node, variable, native, old), new in (
+        ("sst", args.sst_file, sst, t1),
+        ("sic", args.sic_file, sic, c1),
+    ):
         new = new.transpose(*old.dims).sel(month=old.month)
         node[variable] = native.copy(data=new.values[:, np.newaxis])
         destination = out_dir / f"{path.stem}.{args.tag}.grb"
@@ -196,6 +199,17 @@ def main() -> None:
         log.info(
             "Wrote %s, largest change %.3g", destination, float(abs(new - old).max())
         )
+        changed[kind], baseline[kind], names[kind] = new, old, destination.name
+
+    log.info("Plotting the mean change")
+    oceans = {
+        "sst": _on_grid(land, t0) < 0.5,
+        "sic": _on_grid(land, c0) < 0.5,
+    }
+    try:
+        plot_mean_change(args.root, changed, baseline, oceans, names, out_dir)
+    except Exception:
+        log.exception("Change figure failed; continuing")
 
 
 if __name__ == "__main__":
