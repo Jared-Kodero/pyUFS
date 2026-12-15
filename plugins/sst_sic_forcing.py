@@ -95,7 +95,7 @@ ZORL_NEWICE = 1.0
 
 @dataclass
 class Config:
-    """The `pamip` section. The external_* files are GRIB files in the format of the
+    """The `sst_sic_forcing` section. The external_* files are GRIB files in the format of the
     SHiELD climatologies they replace."""
 
     experiment: str | None = None  # quoted text such as "1.6"

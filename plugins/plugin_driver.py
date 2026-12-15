@@ -17,9 +17,9 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "core"))
 
-import pamip
 import sm_perturbations
 import sst_perturbation
+import sst_sic_forcing
 from fv3_fixed_files import update_fixed_files
 from fv3_namelists import update_nml
 from fv3_state import load_fv3_state, setup_logging, state
@@ -28,7 +28,7 @@ from fv3_utils import dump_yaml, load_config, runtime_env_vars
 log = logging.getLogger("PLUGINS")
 
 CONFIGS = {
-    "pamip": pamip.Config,
+    "sst_sic_forcing": sst_sic_forcing.Config,
     "sst_perturbation": sst_perturbation.Config,
     "sm_perturbations": sm_perturbations.Config,
 }
@@ -89,21 +89,21 @@ def main() -> None:
 
     state.update(runtime_env_vars())
 
-    if cold and "pamip" in active:
-        config = pamip.Config(**active["pamip"])
-        updates = pamip.main(config, state)
+    if cold and "sst_sic_forcing" in active:
+        config = sst_sic_forcing.Config(**active["sst_sic_forcing"])
+        updates = sst_sic_forcing.main(config, state)
         update_nml(updates)
         if any(updates.values()):
-            log.info("Applied pamip")
+            log.info("Applied sst_sic_forcing")
 
     if cold and "sst_perturbation" in active:
-        # After pamip: perturbs the SST climatology that pamip may have set
+        # After sst_sic_forcing: perturbs the SST climatology that sst_sic_forcing may have set
         config = sst_perturbation.Config(**active["sst_perturbation"])
         updates = sst_perturbation.main(config, state)
         update_nml(updates)
 
     if "sm_perturbations" in active:
-        # After pamip: sees the sea-ice mask and soil temperature that pamip sets
+        # After sst_sic_forcing: sees the sea-ice mask and soil temperature that sst_sic_forcing sets
         config = sm_perturbations.Config(**active["sm_perturbations"])
         updates = sm_perturbations.main(config, state)
         update_nml(updates)
@@ -112,7 +112,7 @@ def main() -> None:
         if name in CONFIGS:
             continue
         segments = settings.pop("apply_on_restarts")
-        # As for pamip, 0 includes the cold start of a case from restart files
+        # As for sst_sic_forcing, 0 includes the cold start of a case from restart files
         if (
             segments == "all"
             or state.restart_no in segments
@@ -124,7 +124,7 @@ def main() -> None:
             update_nml(updates)
             log.info("Applied %s", name)
 
-    update_fixed_files()  # the CO2 table follows ictm, which pamip sets
+    update_fixed_files()  # the CO2 table follows ictm, which sst_sic_forcing sets
 
 
 if __name__ == "__main__":

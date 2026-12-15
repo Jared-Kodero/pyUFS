@@ -33,7 +33,7 @@ Output, in ../fix/external/ESA (the SHiELD files are read from ../fix/am), with 
 The three go together (namsfc FNTSFC, FNAISC, FNMSKH), never mixed with SHiELD files. In the plugins file
 (``plugins_config`` of run_config.yaml)::
 
-    pamip:
+    sst_sic_forcing:
       external_sst: $PYUFS_DIR/fix/external/ESA/sst.ESACCI_1991_2020.monthly.clim.grb
       external_sic: $PYUFS_DIR/fix/external/ESA/sic.ESACCI_1991_2020.monthly.clim.grb
       external_mask: $PYUFS_DIR/fix/external/ESA/landmask.ESACCI.grb

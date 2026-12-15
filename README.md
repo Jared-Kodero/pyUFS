@@ -360,7 +360,7 @@ plugins_config: plugins.yaml
 
 ```yaml
 # plugins.yaml
-pamip: {experiment: "1.6"}
+sst_sic_forcing: {experiment: "1.6"}
 sst_perturbation: {delta: 2.0}
 ```
 

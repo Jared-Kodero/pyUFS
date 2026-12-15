@@ -6,7 +6,7 @@ Each built-in plugin is one module in this folder, listed in
 
 | Plugin | Module | Settings | What it does |
 |---|---|---|---|
-| `pamip` | `pamip.py`, `pamip_registry.yaml` | `pamip.Config` | PAMIP SST and sea-ice boundary conditions, and user SST, sea-ice and land-mask files |
+| `sst_sic_forcing` | `sst_sic_forcing.py`, `pamip_registry.yaml` | `sst_sic_forcing.Config` | PAMIP SST and sea-ice boundary conditions, and user SST, sea-ice and land-mask files |
 | `sst_perturbation` | `sst_perturbation.py` | `sst_perturbation.Config` | SST anomaly added to the SST climatology the namelist points at |
 | `sm_perturbations` | `sm_perturbations.py` | `sm_perturbations.Config` | Perturbations of the soil state at the cold start and at restart segments |
 
@@ -19,7 +19,7 @@ python tools/get_pamip.py --root /path/to/fix --experiment 1.6
 ```
 
 ```yaml
-pamip:
+sst_sic_forcing:
   experiment: "1.6"        # quoted; see pamip_registry.yaml
   baseline: pamip          # pamip (default) | shield | external
   fields: both             # both | sst | sic
@@ -28,7 +28,7 @@ pamip:
 Your own SST, sea-ice and land-mask files (GRIB, in the format of the SHiELD climatologies):
 
 ```yaml
-pamip:
+sst_sic_forcing:
   baseline: external
   external_sst: /data/sst.grib
   external_sic: /data/sic.grib
@@ -46,19 +46,19 @@ sst_perturbation:
   taper: 5.0
 ```
 
-Soil moisture shifted by one standard deviation in the top two layers, at the cold start only:
+Soil moisture shifted by one standard deviation in the top two layers (indices 0 and 1), at the cold start only:
 
 ```yaml
 sm_perturbations:
   target_var: smc          # smc | slc | stc
-  soil_layers: [1, 2]
+  soil_layers: [0, 1]      # 0-based indices: 0 = 0-10 cm, 1 = 10-40 cm, 2 = 40-100 cm, 3 = 100-200 cm
   tiles: [1, 2, 3, 4, 5, 6]
   method: std_shift        # std_shift | mean_shift | anom_shift | constant_fill | climo_mean
   n_sigma: 1.0
   apply_on_restarts: [0]   # "all", a segment or a list; unset applies nothing
 ```
 
-Each method needs its setting: `std_shift` `n_sigma`, `mean_shift` `mean_scale`, `anom_shift` `anom_scale`, `constant_fill` `fill_value`, `climo_mean` `climo_file`. `sst_perturbation` and `sm_perturbations` have required settings, so `name: true` works only for `pamip`, and without `experiment` or `baseline: external` it changes nothing.
+Each method needs its setting: `std_shift` `n_sigma`, `mean_shift` `mean_scale`, `anom_shift` `anom_scale`, `constant_fill` `fill_value`, `climo_mean` `climo_file`. `sst_perturbation` and `sm_perturbations` have required settings, so `name: true` works only for `sst_sic_forcing`, and without `experiment` or `baseline: external` it changes nothing.
 
 ## Plugins file
 
@@ -66,7 +66,7 @@ Each method needs its setting: `std_shift` `n_sigma`, `mean_shift` `mean_scale`,
 and their settings:
 
 ```yaml
-pamip: {experiment: "1.6"}
+sst_sic_forcing: {experiment: "1.6"}
 sst_perturbation: {delta: 2.0}
 ```
 
@@ -83,7 +83,7 @@ that can change after the cold start, such as the existence of a source file.
 
 `launchers/case_run.sh` runs `launchers/stage.sh plugins` (`plugins/plugin_driver.py`) after preprocessing
 and before SHiELD. It reads `state.yaml`, runs the active built-in plugins in the order
-`pamip`, `sst_perturbation`, `sm_perturbations` and then the user plugins in the order of
+`sst_sic_forcing`, `sst_perturbation`, `sm_perturbations` and then the user plugins in the order of
 the plugins file, merges their namelist changes and restages the fixed files. Cold start
 only plugins also run when a case is started from restart files.
 
