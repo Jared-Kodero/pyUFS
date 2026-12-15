@@ -70,21 +70,26 @@ sst_sic_forcing:
   mask_file: /path/to/landmask.grb
 ```
 
-An idealized polar SST warming, with consistent sea-ice retreat, is made the same way. The
-output goes to `<fix_src>/external/SST_PERTURBATION`; `sst_file` and `sic_file` of the plugin
-point at it and `mask_file` at the mask of the baseline. Here 3 K at the pole and 0.2 less sea
-ice, both half at 70°N, in June to August (half in May and September):
+An idealized polar sea-ice loss, with the SST warming of the water that lost its ice, is made the
+same way. The output goes to `<fix_src>/external/SST_PERTURBATION`; `sst_file` and `sic_file` of
+the plugin point at it and `mask_file` at the mask of the baseline. Here all the ice poleward of
+70°N is removed (half at 70°N) in August to October (half in July and November), and the water
+that lost its ice is warmed by 3 K in proportion to the fraction of its ice that was lost:
 
 ```bash
-python tools/scripts/make_sst_perturbation.py --tag polar3K_jja --polar-warming 3 \
-    --ice-perturbation -0.2 --half-latitude 70 --months 6 7 8 --hemispheres north
+python tools/scripts/make_sst_perturbation.py --tag ice_loss --ice-perturbation -1 \
+    --open-water-warming 3 --half-latitude 70 --months 8 9 10 --hemispheres north
 ```
 
-`--ice-perturbation` (default 0), `--half-latitude` (default 70), `--months` (default all) and
-`--hemispheres` (`north` by default, `south` or `both`) are optional. `--fields` (`sst`, `sic`; default both) selects the fields that change: with `--fields sst` the sea
-ice is not touched and with `--fields sic` it changes by `--ice-perturbation` alone (`--polar-warming`
-is then not needed). Both files are always written, the unchanged one with its baseline values.
-The script docstring gives the profile and the sea-ice rule.
+`--ice-perturbation` (default 0) is the change of the ice concentration at full weight, never
+below zero ice. `--open-water-warming` (default 3 K) warms only the water that lost ice, and
+`--subpolar-warming` (default 0 K, poleward of `--subpolar-latitude`, default 55) is an optional
+sensitivity that warms ice-free ocean in all months. `--half-latitude` (default 70), `--months`
+(default 8 9 10) and `--hemispheres` (`north` by default, `south` or `both`) are optional.
+`--fields` (`sst`, `sic`; default both) selects the fields that change. Both files are always
+written, the unchanged one with its baseline values. With the SOM slab ocean (`ocean_option: SOM`)
+the SST file is a restoring target, so the model SST lags it by about `sst_restore_tscale`; keep
+the SOM settings identical in the control and the perturbed runs.
 
 Soil moisture shifted by one standard deviation in the top two layers (indices 0 and 1), at the cold start only:
 
