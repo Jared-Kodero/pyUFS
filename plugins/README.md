@@ -28,7 +28,7 @@ for example the SHiELD files below.
 The baseline files are GRIB files in the format of the SHiELD climatologies. The SHiELD ones are
 `RTGSST.1982.2012.monthly.clim.grb`, `CFSR.SEAICE.1982.2012.monthly.clim.grb` and
 `seaice_newland.grb` in the `am` directory of `fix_src`. Then point the plugin at the new files.
-`experiment_settings` holds namelist groups that the plugin applies with the files (the values
+`namelist` holds namelist groups that the plugin applies with the files (the values
 here are a slab ocean that restores to the climatology, with the CO2 of 2005):
 
 ```yaml
@@ -36,7 +36,7 @@ sst_sic_forcing:
   sst_file: /path/to/fix_src/external/PAMIP/sst.monthly.clim.PAMIP_1.6.grb
   sic_file: /path/to/fix_src/external/PAMIP/sic.monthly.clim.PAMIP_1.6.grb
   mask_file: /data/mask.grb            # the mask of the baseline
-  experiment_settings:
+  namelist:
     namsfc: {faiss: 0, fsics: 0, fsicl: 0}
     gfs_physics_nml:
       use_ext_sst: false
@@ -56,7 +56,7 @@ sst_sic_forcing:
 ```
 
 The control uses the baseline files themselves for `sst_file`, `sic_file` and `mask_file`, with the
-same `experiment_settings`. Without `experiment_settings` the plugin only replaces the files.
+same `namelist`. Without `namelist` the plugin only replaces the files.
 
 A +2 K summer SST anomaly over 50-80°N (`--lon` is west and east, 0 to 360, west > east wraps;
 omit it for all longitudes) is made the same way. The output goes to

@@ -58,12 +58,12 @@ ZORL_NEWICE = 1.0
 class Config:
     """The `sst_sic_forcing` section. The files are GRIB files in the format of the
     SHiELD climatologies they replace, for example from tools/scripts/make_pamip_forcing.py.
-    `experiment_settings` are namelist groups that are applied with them."""
+    `namelist` holds namelist groups that are applied with them."""
 
     sst_file: str
     sic_file: str
     mask_file: str
-    experiment_settings: dict[str, dict] = field(default_factory=dict)
+    namelist: dict[str, dict] = field(default_factory=dict)
 
 
 def stage_external_files(config: Any, *, state: Any) -> dict[str, dict]:
@@ -178,7 +178,7 @@ def main(config: Config, state: FV3State) -> dict[str, dict]:
     from them and return the namelist settings. Restart segments keep the files and
     the namelist."""
     settings = stage_external_files(config, state=state)
-    for group, entries in config.experiment_settings.items():
+    for group, entries in config.namelist.items():
         settings.setdefault(group, {}).update(entries)
     if state.restart_no == 0:
         set_cold_start_surface(
