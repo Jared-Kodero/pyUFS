@@ -2,7 +2,7 @@
 """Add an idealized polar SST warming and sea-ice loss to SST and sea-ice climatologies.
 
 Both changes have the polar amplification profile sin(|lat|)**k of Wu and Smith (2016, J. Climate,
-doi:10.1175/JCLI-D-15-0814.1), with k such that they are half their polar values at
+doi:10.1175/JCLI-D-15-0602.1), with k such that they are half their polar values at
 --half-latitude. They apply in the --months (the month on either side gets half; default: all)
 of the --hemispheres (the south six months shifted), at ocean points of the mask file (water
 bodies smaller than 2e5 km2 count as land, as in make_pamip_forcing.py). Sea ice only retreats:
@@ -11,23 +11,29 @@ by --ice-perturbation (negative) and to the largest concentration that the warme
 
     C_max = 1 for T <= -1.8 C,  C_max = (0.729 - (T + 1.8) / 9.328)**(1/3) above,
 
-which is 0 from 5 C. Water freed of ice keeps its SST, the freezing point under the former ice
-cover, as in Deser et al. (2010, J. Climate, doi:10.1175/2009JCLI3053.1).
+which is 0 from 5 C. The warming is added at every ocean point, ice covered or not, so water
+freed of ice has the warmed SST; Deser et al. (2010, J. Climate, doi:10.1175/2009JCLI3053.1) set
+it to the freezing point instead.
 
 The files are GRIB files in the format of the SHiELD climatologies. Output, in
-<root>/external/SST_PERTURBATION and written through the messages of the baseline files::
+<root>/external/SST_PERTURBATION and written through the messages of the baseline files, one
+file for each of --fields (sst, sic; default both)::
 
     <SST file name>.<tag>.grb
     <SIC file name>.<tag>.grb
+
+The sea ice is limited by the warmed SST only when both fields are changed. With --fields sic the
+ice changes by --ice-perturbation alone; with --fields sst only the SST is warmed and no ice file
+is written.
 
 Usage::
 
     python tools/scripts/make_sst_perturbation.py --root /path/to/fix_src --sst-file sst.grb \\
         --sic-file sic.grb --mask-file mask.grb --tag polar3K --polar-warming 3 \\
-        [--ice-perturbation -0.2] [--half-latitude 70] [--months 6 7 8] [--hemispheres north]
+        [--fields sst sic] [--ice-perturbation -0.2] [--half-latitude 70] [--months 6 7 8] [--hemispheres north]
 
-Point sst_file and sic_file of the sst_sic_forcing plugin at the output and mask_file at the mask
-file. The control uses the baseline files with the same namelist.
+Point sst_file and sic_file of the sst_sic_forcing plugin at the output (the baseline for a field
+that is not written) and mask_file at the mask file. The control uses the baseline files with the same namelist.
 """
 
 import argparse
@@ -46,6 +52,7 @@ from make_pamip_forcing import ESA_FILES, FIX, LAND_FLAG, load_land
 log = logging.getLogger(__name__)
 
 T0C = 273.15
+FIELDS = ("sst", "sic")
 
 
 def polar_profile(lat: xr.DataArray, args: argparse.Namespace) -> xr.DataArray:
@@ -108,7 +115,14 @@ def main() -> None:
     )
     parser.add_argument("--tag", required=True, help="added to the output file names")
     parser.add_argument(
-        "--polar-warming", type=float, required=True, help="K added at the pole"
+        "--fields",
+        nargs="+",
+        choices=FIELDS,
+        default=list(FIELDS),
+        help="fields to change and write (default: both); the other file is not written",
+    )
+    parser.add_argument(
+        "--polar-warming", type=float, default=0.0, help="K added at the pole"
     )
     parser.add_argument(
         "--ice-perturbation",
@@ -134,7 +148,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
 
     log.info(
-        "polar warming %+.2f K, ice change %+.2f, half at %.0f N/S, months %s, %s",
+        "fields %s, polar warming %+.2f K, ice change %+.2f, half at %.0f N/S, months %s, %s",
+        ", ".join(args.fields),
         args.polar_warming,
         args.ice_perturbation,
         args.half_latitude,
@@ -144,29 +159,35 @@ def main() -> None:
     log.info("baseline SST: %s", args.sst_file)
     log.info("baseline SIC: %s", args.sic_file)
     log.info("land mask: %s", args.mask_file)
-    sst, sic = _monthly(args.sst_file), _monthly(args.sic_file)
-    t0, c0 = sst[-1], sic[-1]
     land = load_land(args.mask_file)
-    log.info("Warming the SST and retreating the sea ice")
+    out = {}
 
-    warming = args.polar_warming * polar_profile(t0.lat, args)
-    t1 = t0 + warming.where(_on_grid(land, t0) < 0.5, 0.0)
+    if "sst" in args.fields:
+        log.info("Warming the SST")
+        sst = _monthly(args.sst_file)
+        t0 = sst[-1]
+        warming = args.polar_warming * polar_profile(t0.lat, args)
+        t1 = t0 + warming.where(_on_grid(land, t0) < 0.5, 0.0)
+        out["sst"] = (args.sst_file, sst, t1)
 
-    profile = polar_profile(c0.lat, args)
-    tc = _on_grid(t1, c0) - T0C
-    c_max = xr.where(
-        tc <= -1.8, 1.0, np.cbrt((0.729 - (tc + 1.8) / 9.328).clip(min=0.0))
-    )
-    c1 = (c0 + args.ice_perturbation * profile).clip(0.0, c0)
-    c1 = xr.where(args.polar_warming * profile > 0, np.fmin(c1, c_max), c1)
-    c1 = c1.where((_on_grid(land, c0) < 0.5) & (c0 <= LAND_FLAG), c0)
+    if "sic" in args.fields:
+        log.info("Changing the sea ice")
+        sic = _monthly(args.sic_file)
+        c0 = sic[-1]
+        profile = polar_profile(c0.lat, args)
+        c1 = (c0 + args.ice_perturbation * profile).clip(0.0, c0)
+        if "sst" in args.fields:  # the warmed SST limits the ice
+            tc = _on_grid(t1, c0) - T0C
+            c_max = xr.where(
+                tc <= -1.8, 1.0, np.cbrt((0.729 - (tc + 1.8) / 9.328).clip(min=0.0))
+            )
+            c1 = xr.where(args.polar_warming * profile > 0, np.fmin(c1, c_max), c1)
+        c1 = c1.where((_on_grid(land, c0) < 0.5) & (c0 <= LAND_FLAG), c0)
+        out["sic"] = (args.sic_file, sic, c1)
 
     out_dir = args.root / "external" / "SST_PERTURBATION"
     out_dir.mkdir(parents=True, exist_ok=True)
-    for path, (tree, node, variable, native, old), new in (
-        (args.sst_file, sst, t1),
-        (args.sic_file, sic, c1),
-    ):
+    for path, (tree, node, variable, native, old), new in out.values():
         new = new.transpose(*old.dims).sel(month=old.month)
         node[variable] = native.copy(data=new.values[:, np.newaxis])
         destination = out_dir / f"{path.stem}.{args.tag}.grb"
