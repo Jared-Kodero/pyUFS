@@ -33,9 +33,9 @@ here are a slab ocean that restores to the climatology, with the CO2 of 2005):
 
 ```yaml
 sst_sic_forcing:
-  sst_file: /path/to/fix_src/external/PAMIP/sst.monthly.clim.PAMIP_1.6.grb
-  sic_file: /path/to/fix_src/external/PAMIP/sic.monthly.clim.PAMIP_1.6.grb
-  mask_file: /data/mask.grb            # the mask of the baseline
+  sst_file: /path/to/fix_src/external/PAMIP/sst.ESACCI_1991_2020.monthly.clim.PAMIP_1.6.grb
+  sic_file: /path/to/fix_src/external/PAMIP/sic.ESACCI_1991_2020.monthly.clim.PAMIP_1.6.grb
+  mask_file: /path/to/fix_src/external/ESA/landmask.ESACCI.grb   # the mask of the baseline
   namelist:
     namsfc: {faiss: 0, fsics: 0, fsicl: 0}
     gfs_physics_nml:
@@ -58,15 +58,39 @@ sst_sic_forcing:
 The control uses the baseline files themselves for `sst_file`, `sic_file` and `mask_file`, with the
 same `namelist`. Without `namelist` the plugin only replaces the files.
 
-A +2 K summer SST anomaly over 50-80°N (`--lon` is west and east, 0 to 360, west > east wraps;
-omit it for all longitudes) is made the same way. The output goes to
-`<fix_src>/external/SST_PERTURBATION`, and `sst_file` of the plugin points at it:
+To write the `namelist` once, put it in a file of its own and `include` it from each plugins file.
+Mappings merge key by key, so the plugins file adds the file keys to the included section:
+
+```yaml
+# plugins_1.6.yaml
+include: namelist_som.yaml  # holds sst_sic_forcing: {namelist: {...}}
+sst_sic_forcing:
+  sst_file: /path/to/sst.PAMIP_1.6.grb
+  sic_file: /path/to/sic.PAMIP_1.6.grb
+  mask_file: /path/to/landmask.grb
+```
+
+An idealized polar sea-ice loss, with the SST warming of the water that lost its ice, is made the
+same way. The output goes to `<fix_src>/external/SST_ICE`; `sst_file` and `sic_file` of
+the plugin point at it and `mask_file` at the mask of the baseline. Here all the ice poleward of
+70°N is removed (half at 70°N) in August to October (half in July and November), and the water
+that lost its ice is warmed by 3 K in proportion to the fraction of its ice that was lost:
 
 ```bash
-python tools/scripts/make_sst_perturbation.py --root /path/to/fix_src --sst-file /data/sst.grb \
-    --sic-file /data/sic.grb --mask-file /data/mask.grb --tag jja_p2K \
-    --delta 2 --months 6 7 8 --lat 50 80 --lon 300 30 --taper 5
+python tools/scripts/make_sst_perturbation.py --tag ice_loss --ice-perturbation -1 \
+    --open-water-warming 3 --half-latitude 70 --months 8 9 10 --hemispheres north
 ```
+
+`--ice-perturbation` (default 0) is the change of the ice concentration at full weight, never
+below zero ice. `--open-water-warming` (default 3 K) warms only the water that lost ice, and
+`--subpolar-warming` (default 0 K, poleward of `--subpolar-latitude`, default 55) is an optional
+sensitivity that warms ice-free ocean in all months. `--half-latitude` (default 70), `--months`
+(default 8 9 10) and `--hemispheres` (`north` by default, `south` or `both`) are optional.
+`--fields` (`sst`, `sic`; default both) selects the fields that change. Both files are always
+written, the unchanged one with its baseline values. Water that loses its ice restarts at the freezing SST and, with `ocean_nml: restore_method: 2`
+(the default), relaxes to the SST file with the 90 day `ftsfs`, so its warming is delayed by weeks.
+Set `restore_method: 1` to make the SST follow the file. Keep `ocean_nml` identical in the control
+and the perturbed runs.
 
 Soil moisture shifted by one standard deviation in the top two layers (indices 0 and 1), at the cold start only:
 

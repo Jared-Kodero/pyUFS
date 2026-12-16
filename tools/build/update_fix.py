@@ -10,6 +10,7 @@ without their global_ prefix.
 """
 
 import argparse
+import logging
 import os
 import shutil
 import subprocess
@@ -52,6 +53,9 @@ SYMLINK_TARGETS = (
 # =============================
 
 
+log = logging.getLogger(__name__)
+
+
 def run(cmd: list[str]) -> None:
     subprocess.run(cmd, check=True)
 
@@ -67,7 +71,7 @@ def get_latest_version(base: Path) -> str:
 
 def sync_fix_dirs(fix_raw: Path) -> None:
     for d in FIX_DIRS:
-        print(f"Syncing {d}")
+        log.info(f"Syncing {d}")
         run(
             [
                 "aws",
@@ -144,12 +148,13 @@ def download_cartopy_data(output_dir: Path) -> None:
         str(output_dir),
     ]
 
-    print(f"Downloading Cartopy data to: {output_dir}")
+    log.info(f"Downloading Cartopy data to: {output_dir}")
     subprocess.run(command, check=True, cwd=output_dir)
-    print(f"\nDownload complete: {output_dir}")
+    log.info(f"\nDownload complete: {output_dir}")
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
     parser = argparse.ArgumentParser(description="Synchronize NOAA fixed datasets.")
     parser.add_argument(
         "--dest",
@@ -162,7 +167,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    print("=== Starting SHiELD FIX directory update ===")
+    log.info("=== Starting SHiELD FIX directory update ===")
 
     fix_dir = (
         args.dest.expanduser().resolve()
@@ -182,7 +187,7 @@ def main() -> None:
     remove_pre_generated(fix_dir)
     recreate_symlinks(fix_dir)
 
-    print("=== FIX update complete ===")
+    log.info("=== FIX update complete ===")
 
     if not args.skip_carto:
         download_cartopy_data(fix_dir / "external" / "CARTOPY")
