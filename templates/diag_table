@@ -98,6 +98,7 @@ DATETIME
 # Vertical structure
  "dynamics", "omg_plev", "w", "fv3_hist", "all", .false., "none", 2
  "dynamics", "h_plev", "z", "fv3_hist", "all", .false., "none", 2
+ "dynamics", "vort_plev", "vort", "fv3_hist", "all", .false., "none", 2
 
 # Radiative fluxes
  "gfs_phys", "DSWRFtoa", "dswrftoa", "fv3_hist", "all", .false., "none", 2
