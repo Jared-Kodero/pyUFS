@@ -175,10 +175,6 @@ def move_file(src: str | Path, dest: str | Path):
     """Move src to dest, replacing an existing dest (mv -f); works across filesystems."""
     src = Path(src).resolve()
     dest = Path(dest).resolve()
-
-    if src == dest:
-        return
-
     try:
         remove_file(dest)
         shutil.move(src, dest)
