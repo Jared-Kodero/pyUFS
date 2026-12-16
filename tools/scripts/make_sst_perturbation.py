@@ -232,7 +232,7 @@ def main() -> None:
         "sic": c1 if "sic" in args.fields else c0,
     }
 
-    out_dir = args.root / "external" / "SST_PERTURBATION"
+    out_dir = args.root / "external" / "SST_ICE"
     out_dir.mkdir(parents=True, exist_ok=True)
     changed, baseline, names = {}, {}, {}
     for kind, path, (tree, node, variable, native, old) in (

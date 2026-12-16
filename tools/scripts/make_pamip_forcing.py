@@ -75,6 +75,7 @@ def read_change(
                 root
                 / "external"
                 / entry["family"]
+                / "src"
                 / source
                 / variable
                 / f"{variable}_input4MIPs_SSTsAndSeaIce_PAMIP_{source}_gn_{spec['period']}.nc"

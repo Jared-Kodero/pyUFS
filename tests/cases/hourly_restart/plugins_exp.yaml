@@ -1,0 +1,4 @@
+sst_sic_forcing:
+  sst_file: /oscar/data/deeps/shared/gfdl_shield/fix/external/SST_ICE/sst.ESACCI_1991_2020.monthly.clim.ice_loss.grb
+  sic_file: /oscar/data/deeps/shared/gfdl_shield/fix/external/SST_ICE/sic.ESACCI_1991_2020.monthly.clim.ice_loss.grb
+  mask_file: /oscar/data/deeps/shared/gfdl_shield/fix/external/ESA/landmask.ESACCI.grb

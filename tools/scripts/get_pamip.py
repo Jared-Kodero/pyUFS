@@ -105,7 +105,7 @@ def main(argv: list[str] | None = None) -> None:
         "--list", action="store_true", help="print the identifiers and exit"
     )
     args = parser.parse_args(argv)
-    directory = args.root.resolve() / "external" / "PAMIP"
+    directory = args.root.resolve() / "external" / "PAMIP" / "src"
     intake_esgf.conf.set(all_indices=True, confirm_download=False)
     intake_esgf.conf.set(local_cache=str(directory / "_cache"))
     failures = 0
@@ -124,7 +124,7 @@ def main(argv: list[str] | None = None) -> None:
             for path in paths:
                 output = directory / source / variable / path.name
                 log.info(f"{store(path, output).upper():10} {output}")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             failures += 1
             log.error(f"ERROR {source}/{variable}: {exc}")
     if failures:
