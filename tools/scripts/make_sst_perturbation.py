@@ -20,17 +20,22 @@ tapering equatorward to half at --subpolar-latitude. It is the only change that 
 of the NE US directly, and no source fixes its size, so use it as a sensitivity.
 
 The files are GRIB files in the format of the SHiELD climatologies. Output, in
-<root>/external/SST_PERTURBATION and written through the messages of the baseline files, one
+<root>/external/SST_ICE and written through the messages of the baseline files, one
 SST file and one SIC file, both always written::
 
-    <SST file name>.<tag>.grb
-    <SIC file name>.<tag>.grb
+    <SST file name>.<tag>.<months>.grb
+    <SIC file name>.<tag>.<months>.grb
+
+with <months> as Aug-Oct for consecutive months or Jan_Mar_Jul otherwise.
 
 --fields (sst, sic; default both) selects the fields that change; the other is written with its
 baseline values. The 70-90N mean change is logged, to calibrate the amplitudes against a target.
 
-With the slab ocean of SHiELD (SOM) the SST file is a restoring target: the SST lags it by about
-the restoring time and the restoring acts as a heat source, so use the same SOM settings in both arms.
+In SHiELD (SHiELD_physics gsmphys/sfcsub.F, som_mlm.F90) ice is read from the SIC file at each surface
+cycle (fhcyc) and a cell is ice if it holds at least 0.15. Water that loses its ice restarts at the
+freezing SST (newice, tsfmin) and, with ocean_nml restore_method 2, relaxes to the SST file with the
+ftsfs e-folding time of 90 days, so the warming of this tool shows up only after weeks. With
+restore_method 1 the SST follows the file. Use the same ocean_nml in both arms.
 
 Usage::
 
@@ -47,6 +52,7 @@ file. The control uses the baseline files with the same namelist.
 """
 
 import argparse
+import calendar
 import logging
 import sys
 from pathlib import Path
@@ -63,6 +69,16 @@ log = logging.getLogger(__name__)
 
 T0C = 273.15
 FIELDS = ("sst", "sic")
+
+
+def month_label(months: list[int]) -> str:
+    """Short month names for file names: Aug-Oct for consecutive months, else Jan_Mar_Jul."""
+    months = sorted(set(months))
+    names = [calendar.month_abbr[m] for m in months]
+    consecutive = months == list(range(months[0], months[-1] + 1))
+    return (
+        f"{names[0]}-{names[-1]}" if consecutive and len(names) > 1 else "_".join(names)
+    )
 
 
 def polar_profile(
@@ -241,7 +257,7 @@ def main() -> None:
     ):
         field = new[kind].transpose(*old.dims).sel(month=old.month)
         node[variable] = native.copy(data=field.values[:, np.newaxis])
-        destination = out_dir / f"{path.stem}.{args.tag}.grb"
+        destination = out_dir / f"{path.stem}.{args.tag}.{month_label(args.months)}.grb"
         destination.unlink(missing_ok=True)
         save_grib(tree, destination, path)
         log.info(

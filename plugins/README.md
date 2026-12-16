@@ -71,7 +71,7 @@ sst_sic_forcing:
 ```
 
 An idealized polar sea-ice loss, with the SST warming of the water that lost its ice, is made the
-same way. The output goes to `<fix_src>/external/SST_PERTURBATION`; `sst_file` and `sic_file` of
+same way. The output goes to `<fix_src>/external/SST_ICE`; `sst_file` and `sic_file` of
 the plugin point at it and `mask_file` at the mask of the baseline. Here all the ice poleward of
 70°N is removed (half at 70°N) in August to October (half in July and November), and the water
 that lost its ice is warmed by 3 K in proportion to the fraction of its ice that was lost:
@@ -87,9 +87,10 @@ below zero ice. `--open-water-warming` (default 3 K) warms only the water that l
 sensitivity that warms ice-free ocean in all months. `--half-latitude` (default 70), `--months`
 (default 8 9 10) and `--hemispheres` (`north` by default, `south` or `both`) are optional.
 `--fields` (`sst`, `sic`; default both) selects the fields that change. Both files are always
-written, the unchanged one with its baseline values. With the SOM slab ocean (`ocean_option: SOM`)
-the SST file is a restoring target, so the model SST lags it by about `sst_restore_tscale`; keep
-the SOM settings identical in the control and the perturbed runs.
+written, the unchanged one with its baseline values. Water that loses its ice restarts at the freezing SST and, with `ocean_nml: restore_method: 2`
+(the default), relaxes to the SST file with the 90 day `ftsfs`, so its warming is delayed by weeks.
+Set `restore_method: 1` to make the SST follow the file. Keep `ocean_nml` identical in the control
+and the perturbed runs.
 
 Soil moisture shifted by one standard deviation in the top two layers (indices 0 and 1), at the cold start only:
 
