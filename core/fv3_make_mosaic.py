@@ -3,7 +3,7 @@ from pathlib import Path
 import dask
 from fv3_runtime import get_launcher, log, staged_files
 from fv3_state import state
-from fv3_utils import copy_path, get_newres, run_cmd, tmp_cwd
+from fv3_utils import copy_file, get_newres, run_cmd, tmp_cwd
 
 
 def _mosaic_for_uniform_and_stretch(
@@ -118,7 +118,7 @@ def _mosaic_for_regionalgfdl(
     grid_file = out_dir / f"C{c_res}_grid.tile7.nc"
     new_res = get_newres(grid_file)
 
-    copy_path(
+    copy_file(
         out_dir / f"C{c_res}_grid.tile7.nc", out_dir / f"C{new_res}_grid.tile7.nc"
     )
 
@@ -143,7 +143,7 @@ def _mosaic_for_regionalesg(
     grid_file = out_dir / "regional_grid.nc"
     new_res = get_newres(grid_file)
 
-    copy_path(out_dir / "regional_grid.nc", out_dir / f"C{new_res}_grid.tile7.nc")
+    copy_file(out_dir / "regional_grid.nc", out_dir / f"C{new_res}_grid.tile7.nc")
 
     cmd = [
         f"{make_solo_mosaic}",

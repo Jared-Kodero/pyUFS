@@ -13,7 +13,7 @@ from fv3_runtime import get_launcher
 from fv3_stage_data import stage_files
 from fv3_state import state
 from fv3_utils import (
-    copy_path,
+    copy_file,
     load_overrides,
     read_config_block,
     run_cmd,
@@ -294,7 +294,7 @@ def run_chgres(domain: str, source_mosaic: Path, cfg: Config, n_cpus: int) -> Pa
     # Stage this domain's mosaic onto the shared canonical path.
     canonical = Path(cfg["mosaic_file_target_grid"])
     canonical.unlink(missing_ok=True)
-    copy_path(source_mosaic, canonical)
+    copy_file(source_mosaic, canonical)
 
     # Record which model supplied each field group. Boundary passes reuse the
     # regional domain's source, so they are not recorded under their own label.

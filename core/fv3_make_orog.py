@@ -3,7 +3,7 @@ from pathlib import Path
 import dask
 from fv3_runtime import get_launcher, log, require_fix_files, staged_files
 from fv3_state import state
-from fv3_utils import copy_path, run_cmd, tmp_cwd
+from fv3_utils import copy_file, run_cmd, tmp_cwd
 
 
 def _run_make_orog(
@@ -60,15 +60,15 @@ def _run_make_orog(
     # Prepare working directory
     with tmp_cwd(workdir):
         for src, dst in files.items():
-            copy_path(src, dst)
+            copy_file(src, dst)
 
         if inorogexist:
-            copy_path(inputorog, ".")
+            copy_file(inputorog, ".")
 
         if not is_latlon:
-            copy_path(grid_dir / out_grid, ".")
+            copy_file(grid_dir / out_grid, ".")
 
-        copy_path(orog, ".")
+        copy_file(orog, ".")
 
         # Input file
         mtnres, jcap, NR, NF1, NF2, efac, blat = 1, 0, 0, 0, 0, 0, 0
@@ -95,7 +95,7 @@ def _run_make_orog(
         else:
             outfile = f"oro.C{c_res}.tile{tile}.nc"
 
-        copy_path("out.oro.nc", out_dir / outfile)
+        copy_file("out.oro.nc", out_dir / outfile)
 
 
 def run_make_orog(
@@ -160,7 +160,7 @@ def run_make_orog(
         log.info("Using existing orography files from %s", mod_dir)
         Path(out_dir).mkdir(parents=True, exist_ok=True)
         for file in reused:
-            copy_path(file, out_dir / file.name)
+            copy_file(file, out_dir / file.name)
         return
 
     log.info("Generating orography")

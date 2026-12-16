@@ -162,7 +162,7 @@ def ufs_utils_version(ufs_bin_dir: object) -> str:
 # Files and paths
 
 
-def remove_path(*targets: str | Path) -> None:
+def remove_file(*targets: str | Path) -> None:
     """Remove files, symlinks and directory trees; a missing path is ignored (rm -rf)."""
     for target in map(Path, targets):
         if target.is_dir() and not target.is_symlink():
@@ -171,7 +171,7 @@ def remove_path(*targets: str | Path) -> None:
             target.unlink(missing_ok=True)
 
 
-def move_path(src: str | Path, dest: str | Path):
+def move_file(src: str | Path, dest: str | Path):
     """Move src to dest, replacing an existing dest (mv -f); works across filesystems."""
     src = Path(src).resolve()
     dest = Path(dest).resolve()
@@ -180,7 +180,7 @@ def move_path(src: str | Path, dest: str | Path):
         return
 
     try:
-        remove_path(dest)
+        remove_file(dest)
         shutil.move(src, dest)
     except OSError as exc:
         raise RuntimeError(f"Failed to move file: {src} to {dest}") from exc
@@ -198,7 +198,7 @@ def copy_rf(src: str | Path, dest: str | Path) -> None:
         shutil.copy(src, dest, follow_symlinks=False)
 
 
-def copy_path(src: str | Path, dest: str | Path):
+def copy_file(src: str | Path, dest: str | Path):
     """Copy a file or directory tree (cp -rf).
 
     Into an existing directory the copy is made inside it, under the name of

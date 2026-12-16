@@ -5,7 +5,7 @@ import pandas as pd
 from fv3_runtime import fix_file, log
 from fv3_state import state
 from fv3_update_fix import PHYSICS_FILES, volcanic_files
-from fv3_utils import copy_path, open_nml
+from fv3_utils import copy_file, open_nml
 
 # Earliest year of the CO2 record (co2dat_4a/global_co2historicaldata_1956.txt).
 CO2_FIRST_YEAR = 1956
@@ -26,7 +26,7 @@ def link_fixed_file(file: Path, link_dir: Path | None = None) -> None:
     """
     dest = state.fix / file.name
     if not dest.exists():
-        copy_path(file, dest)
+        copy_file(file, dest)
 
     link_dir = Path(state.input if link_dir is None else link_dir)
     link = link_dir / file.name

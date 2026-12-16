@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 import xarray as xr
-from fv3_utils import copy_path, ic_filename
+from fv3_utils import copy_file, ic_filename
 from grib_io import open_grib
 from latlon_to_fv3 import fill_nearest, load_grid, to_fv3_grid
 
@@ -169,7 +169,7 @@ def set_cold_start_surface(
             ds[v] = a
         backup = Path(state.ic_data) / "perts" / f"{filename.stem}.pamip.original.nc"
         if not backup.exists():
-            copy_path(path, backup)
+            copy_file(path, backup)
         ds.to_netcdf(path, engine="netcdf4")
 
 

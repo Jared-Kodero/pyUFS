@@ -13,7 +13,7 @@ import pandas as pd
 import xarray as xr
 from fv3_runtime import log
 from fv3_state import save_fv3_state, state
-from fv3_utils import find_tool, remove_path, run_cmd
+from fv3_utils import find_tool, remove_file, run_cmd
 from pyproj import Proj
 
 # Models get_ic_data can supply, by download or from state.ic_grib_files.
@@ -323,7 +323,7 @@ def preprocess_only():
     files_to_rm = []
     for pattern in ["*.out", "*table*"]:
         files_to_rm.extend(state.case_dir.glob(pattern))
-    remove_path(*files_to_rm)
+    remove_file(*files_to_rm)
     state.restart_no = 0
     state.preprocess_only = False
     log.info("Preprocess only: no model run")

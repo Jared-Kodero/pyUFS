@@ -3,7 +3,7 @@ from pathlib import Path
 import dask
 from fv3_runtime import get_launcher, log, require_fix_files, staged_files
 from fv3_state import state
-from fv3_utils import copy_path, run_cmd, tmp_cwd
+from fv3_utils import copy_file, run_cmd, tmp_cwd
 
 
 def _run_make_orog_gsl(
@@ -59,7 +59,7 @@ def _run_make_orog_gsl(
             link.unlink(missing_ok=True)
             link.symlink_to(src)
 
-        copy_path(orog_gsl, ".")
+        copy_file(orog_gsl, ".")
 
         # Write grid_info.dat
         with open("grid_info.dat", "w") as f:
@@ -73,7 +73,7 @@ def _run_make_orog_gsl(
 
         # Move outputs
         for nc in workdir.glob("C*oro_data_*.nc"):
-            copy_path(nc, f"{out_dir}/")
+            copy_file(nc, f"{out_dir}/")
 
         log.info("Generated GSL orography files in %s", out_dir)
         return list(out_dir.glob("C*oro_data_*.nc"))

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import xarray as xr
-from fv3_utils import copy_path, ic_filename, segment_hours
+from fv3_utils import copy_file, ic_filename, segment_hours
 from latlon_to_fv3 import load_grid, to_fv3_grid
 
 if TYPE_CHECKING:
@@ -154,7 +154,7 @@ def _write_layers(
     ds.to_netcdf(backup_path)
     ds.close()
     in_path.unlink()
-    copy_path(backup_path, in_path)
+    copy_file(backup_path, in_path)
 
 
 def _open_input(tile: int, backup_dir: Path, restart_no: int, *, state):
@@ -167,7 +167,7 @@ def _open_input(tile: int, backup_dir: Path, restart_no: int, *, state):
     if not in_path.exists():
         raise FileNotFoundError(f"Input file not found: {in_path}")
 
-    copy_path(in_path, orig_path)
+    copy_file(in_path, orig_path)
 
     ds = xr.open_dataset(in_path, decode_cf=False, engine="netcdf4").load()
     ds.close()
