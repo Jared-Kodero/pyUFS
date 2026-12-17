@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fv3_runtime import get_launcher, log, require_fix_files
 from fv3_state import state
-from fv3_utils import copy_path, run_cmd, write_nml
+from fv3_utils import copy_file, run_cmd, write_nml
 
 
 def _run_single_sfc_climo(
@@ -95,7 +95,7 @@ def _run_single_sfc_climo(
         else:
             dest = out_dir / f"C{c_res}.{f.name}"
 
-        copy_path(f, dest)
+        copy_file(f, dest)
 
     written_files = []
 
@@ -112,7 +112,7 @@ def _run_single_sfc_climo(
         if dest.is_symlink() or dest.exists():
             dest.unlink()
 
-        copy_path(f, dest)
+        copy_file(f, dest)
         written_files.append(dest)
 
     if name.startswith("tile_") and grid_type == "nest" and halo > 0:

@@ -12,9 +12,10 @@ Simmonds 2010, Nature, doi:10.1038/nature09051; Dai et al. 2019, Nat. Commun.,
 doi:10.1038/s41467-018-07954-9).
 
 The SST changes only where ice is removed, as in PAMIP (Smith et al. 2019, GMD,
-doi:10.5194/gmd-12-1139-2019): a cell warms by --open-water-warming (K, default 3, about the local
-SST rise of a coupled run with ice loss like 2007 and 2012, Petrie et al. 2015) times the fraction of
-its ice that it loses, so the SST under remaining ice keeps its baseline value. Optionally
+doi:10.5194/gmd-12-1139-2019): a cell that is open water (below 0.15) after the loss warms by
+3 K (about the local SST rise of a coupled run with ice loss like 2007
+and 2012, Petrie et al. 2015) times the ice fraction it loses, so a cell that stays ice keeps its
+baseline SST and a cell that was already open water warms by at most 0.15 times the amount. Optionally
 --subpolar-warming (K, default 0) warms the ocean that is ice free after the loss, in all months,
 tapering equatorward to half at --subpolar-latitude. It is the only change that reaches the latitudes
 of the NE US directly, and no source fixes its size, so use it as a sensitivity.
@@ -41,7 +42,7 @@ Usage::
 
     python tools/scripts/make_sst_perturbation.py --tag ice_loss --ice-perturbation -1 \\
         [--root /path/to/fix_src --sst-file sst.grb --sic-file sic.grb --mask-file mask.grb] \\
-        [--fields sst sic] [--open-water-warming 3] [--subpolar-warming 1 --subpolar-latitude 55] \\
+        [--fields sst sic] [--subpolar-warming 1 --subpolar-latitude 55] \\
         [--half-latitude 70] [--months 8 9 10] [--hemispheres north]
 
 A figure <file name>_mean_change.png of each field is written beside them: maps of the annual and
@@ -69,6 +70,8 @@ log = logging.getLogger(__name__)
 
 T0C = 273.15
 FIELDS = ("sst", "sic")
+# K per unit ice fraction lost: about the local SST rise of a coupled run (Petrie et al. 2015)
+OPEN_WATER_WARMING = 3.0
 
 
 def month_label(months: list[int]) -> str:
@@ -170,12 +173,6 @@ def main() -> None:
         help="sea-ice fraction change at the pole; negative removes ice",
     )
     parser.add_argument(
-        "--open-water-warming",
-        type=float,
-        default=3.0,
-        help="K that the SST of a cell rises when it loses all its ice",
-    )
-    parser.add_argument(
         "--subpolar-warming",
         type=float,
         default=0.0,
@@ -205,12 +202,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
 
     log.info(
-        "fields %s, ice change %+.2f (half at %.0f N/S), open-water warming %+.2f K, "
-        "subpolar warming %+.2f K (half at %.0f N/S), months %s, %s",
+        "fields %s, ice change %+.2f (half at %.0f N/S), subpolar warming %+.2f K (half at %.0f N/S), months %s, %s",
         ", ".join(args.fields),
         args.ice_perturbation,
         args.half_latitude,
-        args.open_water_warming,
         args.subpolar_warming,
         args.subpolar_latitude,
         args.months,
@@ -234,13 +229,11 @@ def main() -> None:
     c0t = _on_grid(c0.where(sea, 0.0), t0)
     c1t = _on_grid(c1.where(sea, 0.0), t0)
     open_t = ocean_t & (_on_grid(sea.astype("float32"), t0) > 0.5)
-    lost = xr.where(
-        c0t > 0.0, (c0t - c1t) / c0t, 0.0
-    )  # fraction of its ice a cell loses
+    lost = (c0t - c1t).where(c1t < 0.15, 0.0)  # ice fraction lost where open after
     subpolar = polar_profile(
         t0.lat, list(range(1, 13)), args.subpolar_latitude, args.hemispheres
     )
-    warming = args.open_water_warming * lost
+    warming = OPEN_WATER_WARMING * lost
     warming = warming + args.subpolar_warming * subpolar.where(c1t < 0.15, 0.0)
     t1 = t0 + warming.where(open_t, 0.0)
     new = {

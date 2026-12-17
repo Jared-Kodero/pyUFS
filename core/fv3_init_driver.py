@@ -324,6 +324,13 @@ def init_driver() -> None:
     restart_dir = os.environ.get("CASE_RESTART_DIR")
     restart_state = os.environ.get("CASE_RESTART_STATE")
 
+    if restart_dir and state.archive_data and any(Path(state.archive_dir).glob("*")):
+        raise FileExistsError(
+            f"{state.archive_dir} already holds an archive; a case started with "
+            "--restart-dir would overwrite it. Use a different case name or "
+            "archive_subdir."
+        )
+
     if not state.generate_ic_data:
         init_external_ic()
     else:

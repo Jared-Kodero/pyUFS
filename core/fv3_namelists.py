@@ -8,7 +8,7 @@ from fv3_runtime import log, require_fix_files
 from fv3_state import state
 from fv3_timings import get_timings
 from fv3_update_fix import NAMSFC_FILES
-from fv3_utils import copy_path, cres_to_deg, open_nml, open_yaml, write_nml
+from fv3_utils import copy_file, cres_to_deg, open_nml, open_yaml, write_nml
 from release import coupling_step_key, restart_overrides, template
 
 # Restoring time scale (days) of the slab ocean SST toward the SST climatology. The restoring
@@ -375,7 +375,7 @@ def update_namsfc(nml):
     for key, fname in namsfc_files.items():
         dst = state.fix / fname
         if not dst.exists():
-            copy_path(am_dir / fname, dst)
+            copy_file(am_dir / fname, dst)
 
         namsfc[key] = f"FIXED/{fname}"
 

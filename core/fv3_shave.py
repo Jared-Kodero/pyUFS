@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from fv3_state import state
-from fv3_utils import copy_path, run_cmd
+from fv3_utils import copy_file, run_cmd
 
 
 def run_single_shave(
@@ -49,8 +49,8 @@ def run_single_shave(
     out_orog_final = tmp_ic_dir / f"C{c_res}_oro_data.tile{tile}.{halo_tag}.nc"
     out_grid_final = tmp_ic_dir / f"C{c_res}_grid.tile{tile}.{halo_tag}.nc"
 
-    copy_path(out_orog, out_orog_final)
-    copy_path(out_grid, out_grid_final)
+    copy_file(out_orog, out_orog_final)
+    copy_file(out_grid, out_grid_final)
 
 
 def run_shave(
@@ -114,4 +114,4 @@ def run_shave(
     run_single_shave(0, idim, jdim, c_res, tile, cmd, tmp_dir, tmp_ic_dir, log_file)
 
     for mosaic in grid_dir.glob(f"C{c_res}_*mosaic.nc"):
-        copy_path(mosaic, tmp_dir)
+        copy_file(mosaic, tmp_dir)

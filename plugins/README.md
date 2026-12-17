@@ -74,15 +74,15 @@ An idealized polar sea-ice loss, with the SST warming of the water that lost its
 same way. The output goes to `<fix_src>/external/SST_ICE`; `sst_file` and `sic_file` of
 the plugin point at it and `mask_file` at the mask of the baseline. Here all the ice poleward of
 70°N is removed (half at 70°N) in August to October (half in July and November), and the water
-that lost its ice is warmed by 3 K in proportion to the fraction of its ice that was lost:
+that lost its ice is warmed by 3 K times the ice fraction it lost, only where the cell is ice free (below 0.15) after the loss:
 
 ```bash
 python tools/scripts/make_sst_perturbation.py --tag ice_loss --ice-perturbation -1 \
-    --open-water-warming 3 --half-latitude 70 --months 8 9 10 --hemispheres north
+    --half-latitude 70 --months 8 9 10 --hemispheres north
 ```
 
 `--ice-perturbation` (default 0) is the change of the ice concentration at full weight, never
-below zero ice. `--open-water-warming` (default 3 K) warms only the water that lost ice, and
+below zero ice. The water that lost its ice is always warmed by 3 K per unit of ice fraction lost, and
 `--subpolar-warming` (default 0 K, poleward of `--subpolar-latitude`, default 55) is an optional
 sensitivity that warms ice-free ocean in all months. `--half-latitude` (default 70), `--months`
 (default 8 9 10) and `--hemispheres` (`north` by default, `south` or `both`) are optional.

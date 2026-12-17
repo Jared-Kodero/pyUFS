@@ -7,7 +7,7 @@ include: null # Additional run configuration files to include; can be a string o
 fix_src: null # str, required: writable static-data directory; missing files are downloaded here.
 case_root: null # str, required: case and run directory (<parent>/<case_name>); use scratch or a shared path to keep cases.
 archive_root: null # str, required when archive_data is true: archive base directory.
-archive_subdir: null # str: group directory below archive_root (e.g. hindcast); required with archive_data. Outputs: <archive_root>/<archive_subdir>/<parent>/<case_name>.
+archive_subdir: null # str: group directory below archive_root (e.g. hindcast); required with archive_data. Outputs: <archive_root>/<archive_subdir>/<parent>/<case_name>; <parent> is omitted when it equals archive_subdir.
 shield_use_container: false # false: native shield_exe (required for multi-node); true: shield_image on a single node.
 preprocess_use_container: false # false: native UFS_UTILS in ufs_bin_dir; true: preprocess_image, with the Python of envs/pyufs.
 ufs_bin_dir: null # str, required when preprocess_use_container is false: directory of the UFS_UTILS executables (chgres_cube, orog, ...); must exist.

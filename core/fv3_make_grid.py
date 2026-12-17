@@ -4,7 +4,7 @@ from pathlib import Path
 from fv3_nesting import gen_global_nest_parent, get_nest_indices
 from fv3_runtime import log, staged_files
 from fv3_state import save_fv3_state, state
-from fv3_utils import copy_path, run_cmd, tmp_cwd, to_list, write_nml
+from fv3_utils import copy_file, run_cmd, tmp_cwd, to_list, write_nml
 
 
 def nest_parents(parent_tile: int | list, n_nests: int, nest_type: str) -> list[int]:
@@ -402,7 +402,7 @@ def run_make_grid(
         log.info("Using existing grid files from %s", mod_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         for file in reused:
-            copy_path(file, out_dir / file.name)
+            copy_file(file, out_dir / file.name)
         if gtype == "nest":
             record_nest_indices(c_res, out_dir)
         save_fv3_state()

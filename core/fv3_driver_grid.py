@@ -11,7 +11,7 @@ from fv3_nesting import get_nest_indices
 from fv3_runtime import GRID_KEYS, OROGRAPHY_KEYS, log, stage_for_reuse
 from fv3_shave import run_shave
 from fv3_state import save_fv3_state, state
-from fv3_utils import copy_path, get_newres
+from fv3_utils import copy_file, get_newres
 from sfc_climo_gen import run_sfc_climo_gen
 
 # Minimum number of regional grid points gained in each direction by widening
@@ -194,17 +194,17 @@ def run_driver(
         filter_topo_files = list((tmp / "filter_topo").glob("*.nc"))
 
         for f in grid_files + mosaic_files + filter_topo_files:
-            copy_path(f, tmp_ic_dir)
+            copy_file(f, tmp_ic_dir)
 
         if gtype == "nest":
             for tile in range(7, 7 + n_nests):
-                copy_path(tmp / "orog" / f"oro.C{c_res}.tile{tile}.nc", tmp_ic_dir)
+                copy_file(tmp / "orog" / f"oro.C{c_res}.tile{tile}.nc", tmp_ic_dir)
 
         if make_gsl_orog:
             # Only the GSL products; tmp/orog also holds the unfiltered oro.*
             # files, which must not replace the filtered global orography.
             for f in (tmp / "orog").glob(f"C{c_res}_oro_data_*.nc"):
-                copy_path(f, tmp_ic_dir)
+                copy_file(f, tmp_ic_dir)
 
         # --- Surface climatology ---
 
@@ -399,7 +399,7 @@ def run_driver(
 
         # --- Copy mosaics ---
         for f in (tmp / "grid").glob(f"C{c_res}_*mosaic.nc"):
-            copy_path(f, tmp_ic_dir)
+            copy_file(f, tmp_ic_dir)
 
         # --- Run GSL orography (after halo0 shave) ---
 
@@ -415,7 +415,7 @@ def run_driver(
             tmp=tmp,
         )
         for f in (tmp / "orog").glob(f"C{c_res}_oro_data_*tile{tile}*.nc"):
-            copy_path(f, tmp_ic_dir)
+            copy_file(f, tmp_ic_dir)
 
         # --- Regional surface climatology ---
         grid_symlink = tmp_ic_dir / f"C{c_res}_grid.tile7.nc"

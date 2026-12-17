@@ -7,7 +7,7 @@ from pathlib import Path
 from fv3_regional_bc import link_bc_to_input
 from fv3_runtime import log
 from fv3_state import state
-from fv3_utils import copy_path, ic_filename, move_path, sort_paths
+from fv3_utils import copy_file, ic_filename, move_file, sort_paths
 
 
 def stage_files() -> None:
@@ -47,7 +47,7 @@ def stage_files() -> None:
 
             else:
                 dest = state.input / f.name
-            copy_path(f, dest)
+            copy_file(f, dest)
 
     # Now process nests
     for nest_dir, nest_idx in nest_dict.items():
@@ -63,7 +63,7 @@ def stage_files() -> None:
             else:
                 continue
 
-            copy_path(f, dest)
+            copy_file(f, dest)
 
     fix_sfc_files = list((state.tmp / "input" / "fix_sfc").glob("*"))
     for f in fix_sfc_files:
@@ -81,7 +81,7 @@ def stage_files() -> None:
         elif dest_file.is_dir():
             shutil.rmtree(dest_file)
 
-        copy_path(f, state.input)
+        copy_file(f, state.input)
 
     # rename INPUT/fix_sfc to state.fix/fix_sfc
     fix_sfc_dest = state.fix / "fix_sfc"
@@ -100,7 +100,7 @@ def stage_files() -> None:
         # Global domain owns tiles 1 through 6.
         if tile_str in {f"tile{i}" for i in range(1, 7)}:
             new_file = state.input / f"oro_data.{tile_str}.nc"
-            move_path(f, new_file)
+            move_file(f, new_file)
 
     # Rename nested orography files
     for nest_idx in nest_dict.values():
@@ -108,7 +108,7 @@ def stage_files() -> None:
 
         for f in list(state.input.glob(f"oro.C*.tile{tile}.nc")):
             new_file = state.input / f"oro_data.nest{nest_idx}.tile{tile}.nc"
-            move_path(f, new_file)
+            move_file(f, new_file)
 
     for f in list(state.input.glob("*")):
         if "grid" in f.name or "mosaic" in f.name:
@@ -140,13 +140,13 @@ def stage_regional_inputs() -> None:
     res, halo = state.c_res, state.halo
     inp, grid = Path(state.input), Path(state.grid)
 
-    move_path(inp / f"C{res}_oro_data.tile7.halo0.nc", inp / "oro_data.nc")
-    move_path(
+    move_file(inp / f"C{res}_oro_data.tile7.halo0.nc", inp / "oro_data.nc")
+    move_file(
         inp / f"C{res}_oro_data.tile7.halo{halo + 1}.nc",
         inp / f"oro_data.tile7.halo{halo + 1}.nc",
     )
-    move_path(inp / "gfs_data.tile7.nc", inp / "gfs_data.nc")
-    move_path(inp / "sfc_data.tile7.nc", inp / "sfc_data.nc")
+    move_file(inp / "gfs_data.tile7.nc", inp / "gfs_data.nc")
+    move_file(inp / "sfc_data.tile7.nc", inp / "sfc_data.nc")
 
     symlink(inp / "grid_spec.nc", grid / f"C{res}_mosaic.nc")
     symlink(inp / f"C{res}_grid.tile7.nc", grid / f"C{res}_grid.tile7.halo{halo}.nc")

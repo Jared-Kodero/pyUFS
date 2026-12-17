@@ -2,7 +2,7 @@ from pathlib import Path
 
 from fv3_runtime import log
 from fv3_state import state
-from fv3_utils import copy_path, run_cmd, tmp_cwd, write_nml
+from fv3_utils import copy_file, run_cmd, tmp_cwd, write_nml
 
 
 def run_filter_topo(
@@ -77,17 +77,17 @@ def run_filter_topo(
         # Copy mosaic file
         mosaic_src = grid_dir / mosaic_grid
         if mosaic_src.exists():
-            copy_path(mosaic_src, ".")
+            copy_file(mosaic_src, ".")
         else:
-            copy_path(grid_dir / f"C{c_res}_mosaic.nc", ".")
+            copy_file(grid_dir / f"C{c_res}_mosaic.nc", ".")
 
         # Copy grid and orography files
         for f in grid_files:
-            copy_path(grid_dir / f, ".")
+            copy_file(grid_dir / f, ".")
         for f in topo_files:
-            copy_path(orog_dir / f, ".")
+            copy_file(orog_dir / f, ".")
 
-        copy_path(filter_topo, ".")
+        copy_file(filter_topo, ".")
 
         # Stretch factor of the filtered tiles: the global tiles of a nested
         # run are filtered as a stretched grid, as in UFS_UTILS

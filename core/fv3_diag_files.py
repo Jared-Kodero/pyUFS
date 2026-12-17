@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 from fv3_state import state
-from fv3_utils import copy_path, dump_yaml, open_yaml
+from fv3_utils import copy_file, dump_yaml, open_yaml
 
 DIAG_FIELD_CSV = Path(__file__).resolve().parent.parent / "tables" / "diag_field.csv"
 
@@ -352,7 +352,7 @@ def update_data_table():
         (state.case_dir / name).unlink(missing_ok=True)
     name = "data_table.yaml" if state.use_modern_diag else "data_table"
     if (state.submit_dir / name).exists():
-        copy_path(state.submit_dir / name, state.case_dir / name)
+        copy_file(state.submit_dir / name, state.case_dir / name)
 
 
 def update_yaml_diag(restart_no: int):
@@ -437,7 +437,7 @@ def update_table_files():
     field_file, is_yaml = field_table_source()
     for name in ("field_table", "field_table.yaml"):
         (state.case_dir / name).unlink(missing_ok=True)
-    copy_path(
+    copy_file(
         field_file, state.case_dir / ("field_table.yaml" if is_yaml else "field_table")
     )
 
