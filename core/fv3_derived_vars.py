@@ -29,10 +29,6 @@ def calc_moisture_trans(ds: xr.Dataset, *, variables: dict[str, str]) -> xr.Data
         variables["ps"],
     )
     if not all(var in ds.data_vars for var in required_vars) or "plev" not in ds.dims:
-        log.warning(
-            "Skipping moisture transport: missing variables %s or plev",
-            required_vars,
-        )
         return ds
 
     # Ensure pressure is sorted descending (top to bottom)
@@ -119,10 +115,6 @@ def calc_moisture_trans(ds: xr.Dataset, *, variables: dict[str, str]) -> xr.Data
 def calc_bulk_richardson(ds: xr.Dataset, *, variables: dict[str, str]) -> xr.Dataset:
     required_vars = (variables["cape"], variables["shear06"])
     if not all(var in ds.data_vars for var in required_vars):
-        log.warning(
-            "Skipping bulk Richardson number: missing variables %s",
-            required_vars,
-        )
         return ds
 
     ds["brn"] = ds[variables["cape"]] / (0.5 * ds[variables["shear06"]] ** 2)
@@ -140,10 +132,6 @@ def calc_bulk_richardson(ds: xr.Dataset, *, variables: dict[str, str]) -> xr.Dat
 def calc_mse(ds: xr.Dataset, *, variables: dict[str, str]) -> xr.Dataset:
     required_vars = (variables["t_plev"], variables["q_plev"], variables["h_plev"])
     if not all(var in ds.data_vars for var in required_vars):
-        log.warning(
-            "Skipping moist static energy: missing variables %s",
-            required_vars,
-        )
         return ds
 
     t = ds[variables["t_plev"]] * units.degK
@@ -168,10 +156,6 @@ def calc_evaporative_fraction(
 ) -> xr.Dataset:
     required_vars = (variables["shtfl_ave"], variables["lhtfl_ave"])
     if not all(var in ds.data_vars for var in required_vars):
-        log.warning(
-            "Skipping evaporative fraction: missing variables %s",
-            required_vars,
-        )
         return ds
     epsilon = 1e-6
     ds["evf"] = ds[variables["lhtfl_ave"]] / (
