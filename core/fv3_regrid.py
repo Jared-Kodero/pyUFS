@@ -662,6 +662,7 @@ def regrid_stream(
     tiles_type = "global" if name == "GLOBAL" else "nest"
     input_file = stream if name == "GLOBAL" else f"{stream}{static_suffix}"
     hist_ds_file = state.hist / f"{stream}{static_suffix}.nc"
+    log.info("%s regridding %s (%s)", state.segment_label, handle, tiles_type)
 
     # Per-restart files stay in OUTPUT; merge_outputs replaces them at the end.
     width = max(2, len(str(state.total_restarts)))
