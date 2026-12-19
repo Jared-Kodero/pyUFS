@@ -35,9 +35,6 @@ log = logging.getLogger("PREPROCESS")
 os.environ.setdefault("PYUFS_DIR", str(Path(__file__).resolve().parent.parent))
 
 
-# Error handling
-
-
 def handle_errors(exc_type: type, value: BaseException, tb: TracebackType) -> None:
     """Print an exception and its causes, listing only pyUFS frames."""
     core_dir = Path(__file__).resolve().parent
