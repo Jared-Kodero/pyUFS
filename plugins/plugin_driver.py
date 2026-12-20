@@ -11,7 +11,6 @@ import importlib
 import logging
 import os
 import sys
-from dataclasses import asdict
 from difflib import get_close_matches
 from pathlib import Path
 
@@ -26,10 +25,8 @@ from fv3_utils import dump_yaml, load_config, runtime_env_vars
 
 log = logging.getLogger("PLUGINS")
 
-CONFIGS = {
-    "sst_sic_forcing": sst_sic_forcing.Config,
-    "sm_perturbations": sm_perturbations.Config,
-}
+# The built-in plugins; the YAML of a plugin holds its settings with their defaults.
+BUILTIN = ("sst_sic_forcing", "sm_perturbations")
 
 
 def load_plug(path: str | Path, submit_dir: Path) -> dict[str, dict]:
@@ -41,12 +38,16 @@ def load_plug(path: str | Path, submit_dir: Path) -> dict[str, dict]:
     user_dir = submit_dir / "plugins"
     sys.path.append(str(user_dir))
     path = submit_dir / Path(os.path.expandvars(path)).expanduser()
+    specs = {
+        file.stem: load_config(file) for file in sorted(user_dir.glob("*.yaml"))
+    } | {
+        name: load_config(Path(__file__).with_name(f"{name}.yaml")) for name in BUILTIN
+    }
     plugins = {}
-    known = [*CONFIGS, *sorted(file.stem for file in user_dir.glob("*.py"))]
     for name, settings in load_config(path).items():
-        if name not in known:
-            message = f"Unknown plugin `{name}` in {path}. Known: {tuple(known)}."
-            if match := get_close_matches(name, known, n=1):
+        if name not in specs:
+            message = f"Unknown plugin `{name}` in {path}. Known: {tuple(specs)}."
+            if match := get_close_matches(name, specs, n=1):
                 message += f" Did you mean {match[0]!r}?"
             raise ValueError(message)
         if settings is True:
@@ -55,18 +56,16 @@ def load_plug(path: str | Path, submit_dir: Path) -> dict[str, dict]:
             continue
         if not isinstance(settings, dict):
             raise TypeError(f"Plugin `{name}` in {path} must be a mapping.")
-        extra = {}
-        if name not in CONFIGS:  # the driver selects the segments of user plugins
-            segments = settings.pop("apply_on_restarts", [])
+        if unknown := settings.keys() - specs[name].keys():
+            message = f"Unknown setting {sorted(unknown)} of plugin `{name}`."
+            raise ValueError(f"{message} Known: {tuple(specs[name])}.")
+        plugins[name] = specs[name] | settings
+        if name not in BUILTIN and "apply_on_restarts" in plugins[name]:
+            segments = plugins[name]["apply_on_restarts"] or []
             if segments != "all":
-                segments = [segments] if isinstance(segments, int) else segments or []
+                segments = [segments] if isinstance(segments, int) else segments
                 segments = [int(s) for s in segments]
-            extra = {"apply_on_restarts": segments}
-        config = CONFIGS.get(name) or importlib.import_module(name).Config
-        try:
-            plugins[name] = asdict(config(**settings)) | extra
-        except TypeError as error:
-            raise TypeError(f"Plugin `{name}`: {error}") from error
+            plugins[name]["apply_on_restarts"] = segments
     return plugins
 
 
@@ -88,22 +87,20 @@ def main() -> None:
     state.update(runtime_env_vars())
 
     if cold and "sst_sic_forcing" in active:
-        config = sst_sic_forcing.Config(**active["sst_sic_forcing"])
-        updates = sst_sic_forcing.main(config, state)
+        updates = sst_sic_forcing.main(active["sst_sic_forcing"], state)
         update_nml(updates)
         if any(updates.values()):
             log.info("Applied sst_sic_forcing")
 
     if "sm_perturbations" in active:
         # After sst_sic_forcing: sees the sea-ice mask and soil temperature that sst_sic_forcing sets
-        config = sm_perturbations.Config(**active["sm_perturbations"])
-        updates = sm_perturbations.main(config, state)
+        updates = sm_perturbations.main(active["sm_perturbations"], state)
         update_nml(updates)
 
     for name, settings in active.items():
-        if name in CONFIGS:
+        if name in BUILTIN:
             continue
-        segments = settings.pop("apply_on_restarts")
+        segments = settings.pop("apply_on_restarts", "all")
         # As for sst_sic_forcing, 0 includes the cold start of a case from restart files
         if (
             segments == "all"
@@ -111,8 +108,7 @@ def main() -> None:
             or (cold and 0 in segments)
         ):
             module = importlib.import_module(name)
-            config = module.Config(**settings)
-            updates = module.main(config, state)
+            updates = module.main(settings, state)
             update_nml(updates)
             log.info("Applied %s", name)
 

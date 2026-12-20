@@ -9,11 +9,12 @@ import time
 import uuid
 import warnings
 from contextlib import suppress
-from itertools import batched
+from itertools import batched, pairwise
 from pathlib import Path
 
 import dask
 import numpy as np
+import pandas as pd
 import xarray as xr
 import xesmf as xe
 from fv3_derived_vars import add_derived_vars
@@ -193,6 +194,7 @@ def xregrid(
     standard_dimension: bool = False,
     fill_missing: bool = True,  # C default is off; enabled here
     tiles_type: str | None = None,
+    time_slice: slice | None = None,
 ) -> None:
     """Remap scalar fields from input_mosaic onto a regular lat-lon grid.
 
@@ -262,6 +264,8 @@ def xregrid(
 
         # Sum R(f) and R(1) over the source tiles.
         tiles = [ds[field] for ds in datasets]
+        if time_slice is not None:
+            tiles = [tile.isel(time=time_slice) for tile in tiles]
         ydim, xdim = tiles[0].dims[-2:]
         num = den = 0
         for tile, regridder in zip(tiles, regridders):
@@ -282,7 +286,8 @@ def xregrid(
     out.attrs.update(datasets[0].attrs)
     path = Path(output_dir, output_file.removesuffix(".nc") + ".nc").resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    out.transpose("time", ..., "lat", "lon", missing_dims="ignore").to_netcdf(path)
+    if out.data_vars:  # every field of the task may have been skipped
+        out.transpose("time", ..., "lat", "lon", missing_dims="ignore").to_netcdf(path)
     for ds in datasets:
         ds.close()
 
@@ -640,6 +645,38 @@ def merge_outputs() -> None:
 # --------------------------------------------------------------------------- #
 
 
+def month_blocks(
+    time: xr.DataArray, start: pd.Timestamp, end: pd.Timestamp
+) -> list[slice]:
+    """Index ranges of the time steps in each month of a segment, counted from `start`.
+
+    A step on a month edge belongs to the month that ends there, so a segment of
+    one month is one block, whatever the output interval.
+    """
+    edges = [start]
+    n_months = 1
+    edge = start + pd.DateOffset(months=n_months)
+    while edge < end:
+        edges.append(edge)
+        n_months += 1
+        edge = start + pd.DateOffset(months=n_months)
+    edges.append(end)
+
+    parts = ("year", "month", "day", "hour", "minute", "second")
+    fields = {part: getattr(time.dt, part).values for part in parts}
+    frame = pd.DataFrame(fields)
+    stamps = pd.to_datetime(frame)
+
+    month = np.searchsorted(edges, stamps, side="left") - 1
+    last_month = len(edges) - 2
+    month = np.clip(month, 0, last_month)
+
+    steps = np.diff(month)
+    changes = (np.flatnonzero(steps) + 1).tolist()
+    bounds = [0, *changes, len(month)]
+    return [slice(a, b) for a, b in pairwise(bounds)]
+
+
 def regrid_stream(
     input_mosaic: Path,
     nx: int,
@@ -662,7 +699,7 @@ def regrid_stream(
     tiles_type = "global" if name == "GLOBAL" else "nest"
     input_file = stream if name == "GLOBAL" else f"{stream}{static_suffix}"
     hist_ds_file = state.hist / f"{stream}{static_suffix}.nc"
-    log.info("%s regridding %s (%s)", state.segment_label, handle, tiles_type)
+    start = time.time()
 
     # Per-restart files stay in OUTPUT; merge_outputs replaces them at the end.
     width = max(2, len(str(state.total_restarts)))
@@ -672,6 +709,11 @@ def regrid_stream(
     with xr.open_dataset(hist_ds_file) as ds:
         data_vars, other_vars = horizontal_fields(ds)
         extras = ds[other_vars].load() if other_vars else None
+        seg_start = state.model_start_time[state.restart_no]
+        seg_end = state.model_end_time[state.restart_no]
+        seg_start = pd.to_datetime(seg_start, format="%Y%m%d%HZ")
+        seg_end = pd.to_datetime(seg_end, format="%Y%m%d%HZ")
+        blocks = month_blocks(ds["time"], seg_start, seg_end)
 
     if not data_vars:
         log.warning(
@@ -713,15 +755,20 @@ def regrid_stream(
     xregrid(**weight_cmd)  # weights only, before the parallel chunks read them
     build_static_cache(weight_cmd, static_suffix, tiles_type, alias, state.tmp)
 
-    chunk_size = 5  # number of variables to process in parallel
+    chunk_size = 4  # number of variables to process in parallel
+    chunks = [list(batch) for batch in batched(data_vars, chunk_size)]
+
+    # One task per batch of variables and month of the segment; the months are joined below.
     tasks = [
         dask.delayed(xregrid)(
             **cmd,
-            scalar_field=list(chunk),
+            scalar_field=chunk,
+            time_slice=block,
             output_file=f"{uuid.uuid4().hex}.nc",
             output_dir=fregrid_out,
         )
-        for chunk in batched(data_vars, chunk_size)
+        for block in blocks
+        for chunk in chunks
     ]
     dask.compute(
         *tasks,
@@ -732,17 +779,22 @@ def regrid_stream(
 
     files = sorted(fregrid_out.glob("*.nc"))
 
+    # Months join along time and the variables merge by name.
     with xr.open_mfdataset(
         files,
         combine="by_coords",
         compat="override",
+        coords="minimal",
+        data_vars="minimal",
+        join="exact",
     ) as ds:
         if extras is not None:
             ds = ds.merge(extras, compat="override", join="left")
         data_attrs = {var: {**ds[var].attrs} for var in ds.data_vars}
         dim_attrs = {dim: {**ds[dim].attrs} for dim in ds.dims}
 
-        ds = without_static(post_process(ds, data_attrs, dim_attrs))
+        ds = post_process(ds, data_attrs, dim_attrs)
+        ds = without_static(ds)
 
         case = state.get("case_description") or ""
         description = state.tag
@@ -762,6 +814,11 @@ def regrid_stream(
         add_static_fields(output_file, alias)
 
     shutil.rmtree(state.tmp / "fregrid")
+    elapsed = hours_since(start)
+    took = format_duration(elapsed)
+    log.info(
+        "%s regridded %s (%s) in %s", state.segment_label, handle, tiles_type, took
+    )
 
 
 def regrid_global_tiles(handles: list, c_res: int):

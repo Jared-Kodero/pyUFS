@@ -1,12 +1,11 @@
 """SST, sea-ice and land-mask climatologies that replace the SHiELD ones, and the
-namelist settings that go with them. Settings: Config."""
+namelist settings that go with them. Settings: sst_sic_forcing.yaml."""
 
 from __future__ import annotations
 
 import logging
 import os
 import shutil
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -54,23 +53,11 @@ T_MELT = 273.16
 ZORL_NEWICE = 1.0
 
 
-@dataclass
-class Config:
-    """The `sst_sic_forcing` section. The files are GRIB files in the format of the
-    SHiELD climatologies they replace, for example from tools/scripts/make_pamip_forcing.py.
-    `namelist` holds namelist groups that are applied with them."""
-
-    sst_file: str
-    sic_file: str
-    mask_file: str
-    namelist: dict[str, dict] = field(default_factory=dict)
-
-
-def stage_external_files(config: Any, *, state: Any) -> dict[str, dict]:
+def stage_external_files(config: dict, *, state: Any) -> dict[str, dict]:
     """Copy the files to FIXED/external and point namsfc at the copies."""
     namsfc = {}
     for key, entry in EXTERNAL_FILES.items():
-        path = Path(os.path.expandvars(getattr(config, key))).expanduser()
+        path = Path(os.path.expandvars(config[key])).expanduser()
         destination = Path(state.fix) / "external" / path.name
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.unlink(missing_ok=True)
@@ -173,12 +160,12 @@ def set_cold_start_surface(
         ds.to_netcdf(path, engine="netcdf4")
 
 
-def main(config: Config, state: FV3State) -> dict[str, dict]:
+def main(config: dict, state: FV3State) -> dict[str, dict]:
     """At the cold start, stage the files, set the surface of the initial conditions
     from them and return the namelist settings. Restart segments keep the files and
     the namelist."""
     settings = stage_external_files(config, state=state)
-    for group, entries in config.namelist.items():
+    for group, entries in config["namelist"].items():
         settings.setdefault(group, {}).update(entries)
     if state.restart_no == 0:
         set_cold_start_surface(

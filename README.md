@@ -365,7 +365,7 @@ plugins_config: plugins.yaml
 sst_sic_forcing: {sst_file: /data/sst.grb, sic_file: /data/sic.grb, mask_file: /data/mask.grb}
 ```
 
-Checked at submission, read once at the cold start. All settings: [`plugins/README.md`](plugins/README.md).
+Each plugin is a `.py` and a `.yaml` of settings. Checked at submission, read once at the cold start. All settings: [`plugins/README.md`](plugins/README.md).
 
 ## 12. Time steps and MPI tasks
 
