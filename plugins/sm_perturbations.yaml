@@ -1,0 +1,16 @@
+# Perturbations of the soil state in the surface files of the cold start and of the
+# restart segments.
+target_var: null # smc, slc or stc
+soil_layers: null # 0-based index or list: 0 = 0-10 cm, 1 = 10-40 cm, 2 = 40-100 cm, 3 = 100-200 cm
+tiles: null # list of tiles
+method: null # one or more of std_shift, mean_shift, anom_shift, constant_fill, climo_mean, applied in order
+mean_scale: null # mean_shift
+anom_scale: null # anom_shift
+n_sigma: null # std_shift
+fill_value: null # constant_fill: a value or "mean"
+use_climo: false
+climo_file: null # climo_mean
+tau_hours: 24
+do_hold: false
+do_nudge: false
+apply_on_restarts: null # "all", a segment (0: cold start) or a list

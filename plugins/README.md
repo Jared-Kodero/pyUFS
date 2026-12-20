@@ -1,13 +1,13 @@
 # plugins: optional experiments
 
-Each built-in plugin is one module in this folder, listed in
-`plugins/plugin_driver.py`. Users add their own in `plugins/` of the submit directory
+Each plugin is `<name>.py` and `<name>.yaml`. Built-ins are in this folder, listed in
+`plugins/plugin_driver.py`; users add their own in `plugins/` of the submit directory
 (see [Adding a plugin](#adding-a-plugin)).
 
 | Plugin | Module | Settings | What it does |
 |---|---|---|---|
-| `sst_sic_forcing` | `sst_sic_forcing.py` | `sst_sic_forcing.Config` | SST, sea-ice and land-mask climatologies that replace the SHiELD ones, with the namelist settings that go with them |
-| `sm_perturbations` | `sm_perturbations.py` | `sm_perturbations.Config` | Perturbations of the soil state at the cold start and at restart segments |
+| `sst_sic_forcing` | `sst_sic_forcing.py` | `sst_sic_forcing.yaml` | SST, sea-ice and land-mask climatologies that replace the SHiELD ones, with the namelist settings that go with them |
+| `sm_perturbations` | `sm_perturbations.py` | `sm_perturbations.yaml` | Perturbations of the soil state at the cold start and at restart segments |
 
 ## Examples
 
@@ -104,7 +104,7 @@ sm_perturbations:
   apply_on_restarts: [0]   # "all", a segment or a list; unset applies nothing
 ```
 
-Each method needs its setting: `std_shift` `n_sigma`, `mean_shift` `mean_scale`, `anom_shift` `anom_scale`, `constant_fill` `fill_value`, `climo_mean` `climo_file`. `sst_sic_forcing` and `sm_perturbations` have required settings, so `name: true` works for neither.
+Each method needs its setting: `std_shift` `n_sigma`, `mean_shift` `mean_scale`, `anom_shift` `anom_scale`, `constant_fill` `fill_value`, `climo_mean` `climo_file`.
 
 ## Plugins file
 
@@ -115,14 +115,16 @@ and their settings:
 sst_sic_forcing: {sst_file: /data/sst.grb, sic_file: /data/sic.grb, mask_file: /data/mask.grb}
 ```
 
-The settings of a plugin are the fields of the `Config` dataclass of its module.
-`case_submit.sh` checks the file, so a bad setting stops the submission. The cold
-start takes the path from `state.yaml` and saves the settings with their defaults to
-`plugins.yaml` in the case directory, and restarts read that copy. `true` enables a plugin with its defaults; null, false and empty sections are
-dropped. An unknown plugin or setting stops the run, with the closest plugin name
-suggested. `__post_init__` of a dataclass checks only what would otherwise fail after
-grid and IC generation; it runs again at every restart, so it must not check anything
-that can change after the cold start, such as the existence of a source file.
+The settings of a plugin are the keys of its YAML, with their defaults; `null` is unset.
+`case_submit.sh` checks the file, so an unknown plugin or setting stops the submission,
+with the closest name suggested. A plugin checks the values in `main`. The cold start
+saves the settings with their defaults to `plugins.yaml` in the case directory, and
+restarts read that copy. `true` enables a plugin with its defaults; null, false and empty
+sections are dropped.
+
+`apply_on_restarts` (`"all"`, a segment or a list; 0 is the cold start) is an optional
+setting. The driver runs a user plugin that declares it on those segments only, and one
+that does not on every segment. `sm_perturbations` reads it itself; unset applies nothing.
 
 ## Call order
 
@@ -154,37 +156,34 @@ container mode.
 
 ## Adding a plugin
 
-Put `<name>.py` in `plugins/` of the submit directory; pyUFS itself is not edited.
+Put `<name>.py` and `<name>.yaml` in `plugins/` of the submit directory; pyUFS itself is
+not edited.
 
 ```python
 # plugins/my_plugin.py
-from dataclasses import dataclass
+def main(config: dict, state) -> dict[str, dict]:
+    return {"gfs_physics_nml": {"some_key": config["value"]}}  # a real namelist entry
+```
 
-
-@dataclass
-class Config:
-    value: float = 1.0
-
-
-def main(config: Config, state) -> dict[str, dict]:
-    return {"gfs_physics_nml": {"some_key": config.value}}  # a real namelist entry
+```yaml
+# plugins/my_plugin.yaml
+apply_on_restarts: [0]
+value: 1.0
 ```
 
 ```yaml
 # plugins.yaml
-my_plugin: {value: 2.0, apply_on_restarts: 0}
+my_plugin: {value: 2.0}
 ```
 
-`main` returns namelist changes, or `None` when the plugin only edits files.
-`apply_on_restarts` selects the segments, as in `sm_perturbations`: `"all"`, a segment
-(0: cold start) or a list; unset applies nothing. The driver reads this key, so `Config`
-does not declare it. A namelist change stays in force for later segments. The
-name must differ from the built-in plugins, the modules of `core/` and installed Python packages. Each
-segment imports the file again, so do not edit it during a run. It is not archived with
-the case. In container mode the submit directory must be in `container_bindpath`.
+`main` returns namelist changes, or `None` when the plugin only edits files. A namelist
+change stays in force for later segments. The name must differ from the built-in
+plugins, the modules of `core/` and installed Python packages. Each segment imports the
+file again, so do not edit it during a run. It is not archived with the case. In
+container mode the submit directory must be in `container_bindpath`.
 
-A new built-in plugin goes in this folder and is added to `CONFIGS` and `main` of
-`plugin_driver.py`.
+A new built-in plugin goes in this folder with its YAML and is added to `BUILTIN` and
+`main` of `plugin_driver.py`.
 
 ## Derived variables
 

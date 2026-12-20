@@ -1,0 +1,7 @@
+# SST, sea-ice and land-mask climatologies that replace the SHiELD ones. The files are
+# GRIB files in the format of the SHiELD climatologies they replace, for example from
+# tools/scripts/make_pamip_forcing.py.
+sst_file: null
+sic_file: null
+mask_file: null
+namelist: {} # namelist groups that are applied with the files: {group: {key: value}}
