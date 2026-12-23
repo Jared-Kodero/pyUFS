@@ -411,12 +411,13 @@ def post_process(ds: xr.Dataset, data_attrs: dict, dim_attrs: dict) -> xr.Datase
 
     try:
         ds["time"] = ds.indexes["time"].to_datetimeindex(time_unit="ns")
-        ds["time"].encoding["units"] = "seconds since 1970-01-01 00:00:00"
-        ds["time"].encoding["dtype"] = "int64"
 
     except (AttributeError, KeyError, TypeError, ValueError):
         # Keep the decoded time when it cannot be expressed as datetime64.
         pass
+
+    ds["time"].encoding["units"] = "seconds since 1970-01-01 00:00:00"
+    ds["time"].encoding["dtype"] = "int64"
 
     ds["time"].attrs = {
         "axis": "T",
