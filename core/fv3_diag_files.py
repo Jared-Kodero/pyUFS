@@ -6,8 +6,8 @@ AsciiDiagTable and YamlDiagTable. Every field of a table is a native
 output_name is the user's own name for it in the history files. The native field
 is the stable key: tables/diag_field.csv lists every pair the model registers,
 check_diag_fields() validates a table against it, and variables maps each native
-field name to its output name so that code downstream (fv3_derived_vars and the
-regridder) finds a variable whatever the user called it.
+field name to its output name so that code downstream (the regridder) finds a
+variable whatever the user called it.
 """
 
 import csv

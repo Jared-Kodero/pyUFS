@@ -1,10 +1,3 @@
-"""Batch scheduler of a case, as the stages running inside its job see it.
-
-``scheduler`` in run_config.yaml (slurm, pbs or none) is exported by
-case_submit.py as CASE_SCHEDULER and inherited by every stage of the job; unset means
-slurm. Submission is done by launchers/schedulers/<name>, not here.
-"""
-
 import os
 import shlex
 from dataclasses import dataclass
@@ -14,6 +7,8 @@ from dataclasses import dataclass
 class Scheduler:
     jobname_var: str
     default_launcher: tuple[str, ...]
+    size_vars: tuple[str, ...]
+    rank_vars: tuple[str, ...]
 
     def get_jobname(self) -> str | None:
         """Name the scheduler gave this job, or None outside a job."""
@@ -38,16 +33,30 @@ SCHEDULERS = {
             "--ntasks-per-core=1",
             "--kill-on-bad-exit=1",
         ),
+        "size_vars": ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "SLURM_NTASKS"),
+        "rank_vars": ("OMPI_COMM_WORLD_RANK", "PMI_RANK", "SLURM_PROCID"),
     },
     "pbs": {
         "jobname_var": "PBS_JOBNAME",
         "default_launcher": ("mpiexec",),
+        "size_vars": ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE"),
+        "rank_vars": ("OMPI_COMM_WORLD_RANK", "PMI_RANK"),
     },
     "none": {
         "jobname_var": "CASE_JOB_NAME",
         "default_launcher": ("mpiexec",),
+        "size_vars": ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE"),
+        "rank_vars": ("OMPI_COMM_WORLD_RANK", "PMI_RANK"),
     },
 }
 
 # The scheduler of this job.
 scheduler = Scheduler(**SCHEDULERS[os.environ.get("CASE_SCHEDULER") or "slurm"])
+
+
+def mpi_size() -> int:
+    return int(next(filter(None, map(os.environ.get, scheduler.size_vars)), 1))
+
+
+def mpi_rank() -> int:
+    return int(next(filter(None, map(os.environ.get, scheduler.rank_vars)), 0))

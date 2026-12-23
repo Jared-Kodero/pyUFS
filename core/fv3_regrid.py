@@ -17,7 +17,6 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 import xesmf as xe
-from fv3_derived_vars import add_derived_vars
 from fv3_diag_files import diag_handles, load_variables, variables
 from fv3_runtime import exit_code
 from fv3_state import (
@@ -406,7 +405,6 @@ def post_process(ds: xr.Dataset, data_attrs: dict, dim_attrs: dict) -> xr.Datase
             ds[var] = ds[var].clip(min=0, keep_attrs=True)
 
     ds = ds[sorted(ds.data_vars)]
-    ds = add_derived_vars(ds, variables)
 
     for dim in ds.dims:
         ds[dim].attrs.update(dim_attrs.get(dim, {}))

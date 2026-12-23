@@ -5,7 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from fv3_scheduler import scheduler
+from fv3_scheduler import mpi_rank, mpi_size, scheduler
 from fv3_state import state
 from fv3_update_fix import ensure_fix_file, missing_message
 from fv3_utils import (
@@ -20,6 +20,10 @@ from fv3_utils import (
 from release import resolve_release
 
 log = logging.getLogger("PREPROCESS")
+
+
+MPI_SIZE = mpi_size()  # number of MPI ranks
+MPI_RANK = mpi_rank()  # this rank
 
 
 # Release

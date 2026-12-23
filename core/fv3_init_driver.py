@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 import pandas as pd
@@ -237,6 +238,7 @@ def _load_initial_state() -> None:
     record_segment_start()
 
     configure_directories(state)
+    shutil.copy2(runtime_config_path, state.case_dir / "run_config.yaml")
     if state.generate_ic_data:
         # Resolved settings, read by the surface tools and archived with the case
         for name in SURFACE_TOOLS:

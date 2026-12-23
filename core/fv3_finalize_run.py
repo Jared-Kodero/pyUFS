@@ -7,7 +7,8 @@ just saved, plus a few variables of the job environment:
     CASE_RUN_START_TIME   epoch seconds of the first job of the case
     CASE_DATA_SYMLINK     ``run`` or ``memNN`` link, pointed at the archive
 
-The driver log stays in the submission directory; it is not archived.
+The driver log of the job (CASE_LOG_FILE) is copied to the archive last, so that
+it holds the run summary.
 """
 
 from __future__ import annotations
@@ -50,7 +51,8 @@ def archive_case(case_dir: Path, archive_dir: Path, submit_dir: Path) -> None:
 
     Only the final restart, state.yaml, run_config.yaml and the surface tool
     configs are kept in restart.tar.gz; the grid, orography and ICs are rebuilt
-    from them (case_continue.sh --restart-dir).
+    from them (case_continue.sh --restart-dir). run_config.yaml is the copy taken
+    at the cold start and is also placed beside the archive.
     """
     archive_dir.mkdir(parents=True, exist_ok=True)
 
@@ -71,7 +73,10 @@ def archive_case(case_dir: Path, archive_dir: Path, submit_dir: Path) -> None:
     if (case_dir / "LOGS" / "shield").is_dir():
         shutil.copytree(case_dir / "LOGS" / "shield", shield_log, dirs_exist_ok=True)
 
-    shutil.copy2(submit_dir / "run_config.yaml", case_dir)
+    # A case started before the cold-start copy existed has none yet.
+    if not (case_dir / "run_config.yaml").exists():
+        shutil.copy2(submit_dir / "run_config.yaml", case_dir)
+    shutil.copy2(case_dir / "run_config.yaml", archive_dir)
     # Level 1: restart files are netCDF, which compress little for the time spent.
     with tarfile.open(archive_dir / "restart.tar.gz", "w:gz", compresslevel=1) as tar:
         for name in ("RESTART", "state.yaml", "run_config.yaml", *tool_configs):
@@ -121,6 +126,8 @@ def finalize_run() -> None:
     log.info("Core-hours: %.0f", cores * walltime)
     if archive:
         log.info("Archived to: %s", archive_dir)
+        # CASE_LOG_FILE is relative to the submission directory.
+        shutil.copy2(Path(state.submit_dir) / os.environ["CASE_LOG_FILE"], archive_dir)
 
 
 if __name__ == "__main__":
