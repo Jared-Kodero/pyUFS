@@ -167,6 +167,7 @@ def create_global_namelist(
     nml["fv_core_nml"]["target_lon"] = state.target_lon
     nml["fv_core_nml"]["stretch_fac"] = state.stretch_factor
     nml["coupler_nml"]["current_date"] = current_date
+    nml["coupler_nml"]["calendar"] = "gregorian"
     units, n = coupler_run_length()
     nml["coupler_nml"][units] = n
 

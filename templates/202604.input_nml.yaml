@@ -14,7 +14,7 @@ atmos_model_nml:
 
 coupler_nml:
   atmos_nthreads: 1
-  calendar: julian
+  calendar: gregorian
   current_date: null
   days: null
   # Full-coupler boundary arrays are absent with do_flux: false.

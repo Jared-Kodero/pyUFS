@@ -14,7 +14,7 @@ atmos_model_nml:
 
 coupler_nml:
   atmos_nthreads: 1
-  calendar: julian
+  calendar: gregorian
   current_date: null
   days: null
   dt_atmos: null

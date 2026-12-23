@@ -503,7 +503,7 @@ def segment_hours(init: pd.Timestamp, length: int, units: str, count: int) -> li
     """Hours in each of `count` segments of `length` `units` starting at `init`.
 
     Months follow the calendar as in the SHiELD coupler (pandas Gregorian equals
-    the FMS julian calendar for 1901-2099).
+    the FMS gregorian calendar for 1901-2099).
     """
     if units not in ("hours", "days", "months", "years"):
         raise ValueError("run_length_units must be hours, days, months or years")
