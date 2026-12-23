@@ -299,12 +299,14 @@ archive_subdir: hindcast       # required
 ├── state.yaml
 ├── <tool>.yaml                surface tool settings used
 ├── shield_log/
+├── shield_driver.log
+├── run_config.yaml
 └── restart.tar.gz             RESTART/, state.yaml, run_config.yaml, <tool>.yaml
 ```
 
 `<parent>` is omitted when it equals `archive_subdir`.
 
-`run` then points at the archive and `OUTPUT/*.nc` is removed from the working directory. The driver log stays in the case directory.
+`run` then points at the archive and `OUTPUT/*.nc` is removed from the working directory. The driver log is copied to the archive and also stays in the case directory.
 
 ## 8. Namelist overrides
 

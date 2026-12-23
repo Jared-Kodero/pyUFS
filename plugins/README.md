@@ -184,18 +184,3 @@ container mode the submit directory must be in `container_bindpath`.
 
 A new built-in plugin goes in this folder with its YAML and is added to `BUILTIN` and
 `main` of `plugin_driver.py`.
-
-## Derived variables
-
-`core/fv3_derived_vars.py` holds the derived variables, which `fv3_regrid` adds to every
-output stream through `add_derived_vars(ds, variables)`. Each is a function
-
-```python
-def calc_x(ds: xr.Dataset, *, variables: dict[str, str]) -> xr.Dataset:
-```
-
-called in `add_derived_vars`. `variables` maps each native diag_table field name to the
-output name chosen in the table. Some streams lack the inputs (for example a
-surface-only stream has no pressure levels), so a function returns `ds` unchanged when
-an input is missing. To add one, write the function and add its call to
-`add_derived_vars`.
