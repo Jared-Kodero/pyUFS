@@ -1,9 +1,8 @@
 import os
 import shlex
 from dataclasses import dataclass
-from pathlib import Path
 
-from fv3_utils import load_config
+from fv3_utils import PYUFS_DIR, load_config
 
 
 @dataclass(frozen=True)
@@ -39,10 +38,7 @@ class Scheduler:
 # Variables that name the job inside it, and the default MPI launch prefix.
 
 SCHEDULERS: dict[str, dict] = load_config(
-    Path(__file__).resolve().parent.parent
-    / "launchers"
-    / "schedulers"
-    / "schedulers.yaml"
+    PYUFS_DIR / "launchers" / "schedulers" / "schedulers.yaml"
 )
 
 # The scheduler of this job.

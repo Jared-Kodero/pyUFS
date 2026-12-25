@@ -38,12 +38,13 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "core"))
+from fv3_utils import PYUFS_DIR
 from grib_io import open_grib, save_grib
 from latlon_to_fv3 import fill_nearest, ll_regrid
 
 log = logging.getLogger(__name__)
 
-FIX = Path(__file__).resolve().parent.parent.parent / "fix"
+FIX = PYUFS_DIR / "fix"
 ESA_FILES = {
     "sst": "sst.ESACCI_1991_2020.monthly.clim.grb",
     "sic": "sic.ESACCI_1991_2020.monthly.clim.grb",

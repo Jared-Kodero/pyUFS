@@ -91,13 +91,11 @@ from pathlib import Path
 logging.basicConfig(level=logging.INFO, format="%(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("Case.Submit")
 
-# SCRIPT_DIR is the resolved path of this file (not its directory); the
-# repository root is therefore SCRIPT_DIR.parent.parent.
-SCRIPT_DIR = Path(__file__).resolve()
-sys.path.insert(0, str(SCRIPT_DIR.parent.parent / "core"))
+# Only to import core/; paths below come from fv3_utils.PYUFS_DIR.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
 
 try:
-    from fv3_utils import load_config
+    from fv3_utils import PYUFS_DIR, load_config
     from release import resolve_release, resolve_runtime
 except ModuleNotFoundError as error:
     if error.name != "yaml":
@@ -114,7 +112,7 @@ if not RUN_CFG_PATH.exists():
     sys.exit(1)
 
 
-DEFAULT_CFG_PATH = SCRIPT_DIR.parent.parent / "config" / "run_config.yaml"
+DEFAULT_CFG_PATH = PYUFS_DIR / "config" / "run_config.yaml"
 
 
 def load_or_exit(path: Path) -> dict:
@@ -267,7 +265,7 @@ def get_config():
 
     # Imported only when used: the plugin modules load the scientific stack.
     if cfg["plugins_config"]:
-        sys.path.append(str(SCRIPT_DIR.parent.parent / "plugins"))
+        sys.path.append(str(PYUFS_DIR / "plugins"))
         from plugin_driver import load_plug
 
         load_plug(cfg["plugins_config"], Path.cwd())
@@ -289,7 +287,7 @@ def get_config():
     # A scheduler is a script in launchers/schedulers/ (and an entry of SCHEDULERS in core/fv3_scheduler.py).
     scheduler_name = cfg["scheduler"]
     schedulers = sorted(
-        path.name for path in (SCRIPT_DIR.parent / "schedulers").iterdir()
+        path.name for path in (PYUFS_DIR / "launchers" / "schedulers").iterdir()
     )
     if scheduler_name not in schedulers:
         logger.error("scheduler must be one of %s, got %r", schedulers, scheduler_name)
@@ -331,7 +329,7 @@ def get_config():
         sys.exit(1)
     # The Python stages run envs/pyufs natively and inside the preprocess image.
     # The env path is resolved, so the container needs only its target bound.
-    pyufs_env = (SCRIPT_DIR.parent.parent / "envs" / "pyufs").resolve()
+    pyufs_env = (PYUFS_DIR / "envs" / "pyufs").resolve()
     pyufs_python = str(pyufs_env / "bin" / "python")
 
     if not Path(os.path.expandvars(cfg["fix_src"])).expanduser().is_dir():
@@ -519,11 +517,10 @@ def main():
     case_pwd = Path.cwd()
     case_dir = case_pwd.name
     case_parent_dir = case_pwd.parent.name
-    pyufs_dir = SCRIPT_DIR.parent.parent  # case_submit.py lives in launchers/
 
     env["SUBMIT_DIR"] = str(case_pwd)
     env["CASE_PARENT_DIR"] = case_parent_dir
-    env["PYUFS_DIR"] = str(pyufs_dir)
+    env["PYUFS_DIR"] = str(PYUFS_DIR)
     env["CASE_NAME"] = env["CASE_NAME"] or case_dir
     # Fail before submitting if the run directory would contain this one.
     check_case_dirs(
@@ -532,7 +529,7 @@ def main():
 
     n_ensembles = int(env["CASE_ENSEMBLES"])
     logfile = env["CASE_OUTPUT"]
-    script = pyufs_dir / "launchers" / "schedulers" / env["CASE_SCHEDULER"]
+    script = PYUFS_DIR / "launchers" / "schedulers" / env["CASE_SCHEDULER"]
     skipped_ensembles = env.pop("CASE_SKIP_ENSEMBLES")
 
     jobs = [i for i in range(n_ensembles)]

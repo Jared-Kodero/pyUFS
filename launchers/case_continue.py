@@ -59,8 +59,11 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from case_submit import SCRIPT_DIR, get_config, log_file_path, logger, run
-from fv3_utils import open_yaml  # core/ is on sys.path once case_submit is imported
+from case_submit import get_config, log_file_path, logger, run
+from fv3_utils import (
+    PYUFS_DIR,
+    open_yaml,
+)  # core/ is on sys.path once case_submit is imported
 
 
 class ContinueError(Exception):
@@ -292,7 +295,7 @@ def main():
     case_pwd = Path.cwd()
     env["SUBMIT_DIR"] = str(case_pwd)
     env["CASE_PARENT_DIR"] = case_pwd.parent.name
-    env["PYUFS_DIR"] = str(SCRIPT_DIR.parent.parent)
+    env["PYUFS_DIR"] = str(PYUFS_DIR)
     env["CASE_NAME"] = env["CASE_NAME"] or case_pwd.name
     skipped = env.pop("CASE_SKIP_ENSEMBLES")
 

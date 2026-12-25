@@ -59,11 +59,12 @@ from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "core"))
 import grib_io
+from fv3_utils import PYUFS_DIR
 from latlon_to_fv3 import fill_nearest, ll_regrid
 
 log = logging.getLogger(__name__)
 
-FIX = Path(__file__).resolve().parent.parent.parent / "fix"
+FIX = PYUFS_DIR / "fix"
 OUT = FIX / "external" / "ESA"
 URL = (
     "https://dap.ceda.ac.uk/neodc/eocis/data/global_and_regional/sea_surface_temperature/"

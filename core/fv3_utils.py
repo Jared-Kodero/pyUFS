@@ -30,18 +30,17 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("PREPROCESS")
 
-# $PYUFS_DIR, the checkout, can be used in config paths (for example in include:).
-# The launchers export it to the jobs; this sets it for the submission scripts.
-PYUFS_DIR = os.environ.setdefault(
-    "PYUFS_DIR", str(Path(__file__).resolve().parent.parent)
-)
+# The checkout of the running code, the one definition for Python. It is exported as
+# $PYUFS_DIR for config paths (for example in include:) and for shell scripts.
+PYUFS_DIR = Path(__file__).resolve().parent.parent
+os.environ["PYUFS_DIR"] = str(PYUFS_DIR)
 
 
 def handle_errors(exc_type: type, value: BaseException, tb: TracebackType) -> None:
     """Print an exception and its causes, listing only pyUFS frames."""
-    core_dir = Path(__file__).resolve().parent
+    core_dir = PYUFS_DIR / "core"
     user_dir = Path(os.environ.get("SUBMIT_DIR", ".")) / "plugins"
-    code_dirs = (core_dir, core_dir.parent / "plugins", user_dir)
+    code_dirs = (core_dir, PYUFS_DIR / "plugins", user_dir)
     exc, prefix = value, ""
 
     while exc:
