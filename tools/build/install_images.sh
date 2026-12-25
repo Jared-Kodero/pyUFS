@@ -1,14 +1,14 @@
 #!/bin/bash
-# Pull the preprocess and shield Apptainer images used by the workflow (container mode only;
+# Pull the preprocess Apptainer image used by the workflow (container mode only;
 # native mode uses setup_all.sh instead).
 #
-#   CONTAINERS_DIR=/path/to/containers TMP_DIR=/scratch bash install_images.sh [preprocess] [shield]
+#   CONTAINERS_DIR=/path/to/containers TMP_DIR=/scratch bash install_images.sh [preprocess]
 #
-# Names select the images to pull (default: both). An image that already exists is
+# Names select the images to pull (default: preprocess). An image that already exists is
 # skipped, so the script is cheap to call before every job; FORCE=1 pulls it again.
-# Images are written to $PREPROCESS_SIF and $SHIELD_SIF (case_submit.py sets them from
-# preprocess_image and shield_image); when unset, to $CONTAINERS_DIR/{preprocess,shield}.sif.
-# Image tags default to "latest"; pin them with PREPROCESS_TAG and SHIELD_TAG.
+# The image is written to $PREPROCESS_SIF (case_submit.py sets it from preprocess_image);
+# when unset, to $CONTAINERS_DIR/preprocess.sif.
+# The image tag defaults to "latest"; pin it with PREPROCESS_TAG.
 # The images are pulled as published; nothing is unpacked or added. A manifest of
 # source and checksum of each pulled image is written to $CONTAINERS_DIR/manifest/<name>.txt.
 # The preprocess image provides the UFS_UTILS executables at /UFS_UTILS/exec; the Python
@@ -22,12 +22,10 @@ MANIFEST_DIR="$CONTAINERS_DIR/manifest"
 
 declare -A SOURCES=(
     [preprocess]="docker://gfdlfv3/preprocessing:${PREPROCESS_TAG:-latest}"
-    [shield]="docker://gfdlfv3/shield:${SHIELD_TAG:-latest}"
 )
 
 declare -A TARGET=(
     [preprocess]="${PREPROCESS_SIF:-$CONTAINERS_DIR/preprocess.sif}"
-    [shield]="${SHIELD_SIF:-$CONTAINERS_DIR/shield.sif}"
 )
 
 log() { echo "$(date '+%Y-%m-%d %H:%M') - INSTALL_IMAGES - $*"; }
@@ -38,10 +36,10 @@ fail() {
 
 # --- 0. Which images to pull ---
 NAMES=("$@")
-(( ${#NAMES[@]} )) || NAMES=(preprocess shield)
+(( ${#NAMES[@]} )) || NAMES=(preprocess)
 TODO=()
 for NAME in "${NAMES[@]}"; do
-    [[ -v SOURCES[$NAME] ]] || fail "unknown image '$NAME' (preprocess or shield)"
+    [[ -v SOURCES[$NAME] ]] || fail "unknown image '$NAME' (preprocess)"
     if [[ -f "${TARGET[$NAME]}" && "${FORCE:-0}" != 1 ]]; then
         log "INFO - ${TARGET[$NAME]} exists; skipped"
     else

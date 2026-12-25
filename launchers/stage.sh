@@ -32,8 +32,12 @@ case "$stage" in
     shield_hook | regrid | finalize) cd "$CASE_DIR" ;;
 esac
 
+# regrid runs one rank per node, through the launcher of fv3_runscripts.py.
+launch=()
+if [[ $stage == regrid ]]; then launch=("$CASE_DIR/regrid"); fi
+
 set +e
-"$PYUFS_PYTHON" "$PYUFS_DIR/$script" "$@"
+"${launch[@]}" "$PYUFS_PYTHON" "$PYUFS_DIR/$script" "$@"
 exit_code=$?
 # shield_hook only logs the SHiELD step (0: before, -1: after); it must not overwrite the model's status.
 [[ $stage == shield_hook ]] || echo "$exit_code" > "$CASE_DIR/exit_code"

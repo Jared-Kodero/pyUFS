@@ -2,8 +2,7 @@
 # Check: both segments finish, OUTPUT/fv3_hist.global.nc holds hours 1-12 with
 # no gap or duplicate at hour 6.
 # Native mode (envs/pyufs and modules, srun steps for UFS_UTILS; run ./setup_all.sh
-# first) for both SHiELD and UFS_UTILS. The two switches are stated explicitly because
-# this case uses 2 nodes, which the SHiELD container does not support.
+# first) for both SHiELD and UFS_UTILS.
 #
 #
 
@@ -16,7 +15,6 @@ n_nodes: 2
 n_cpus: 48
 partition: batch
 n_cpus_per_task: 1
-shield_use_container: false
 preprocess_use_container: false
 
 case_description: test hourly restart

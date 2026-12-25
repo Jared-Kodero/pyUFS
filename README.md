@@ -299,6 +299,7 @@ archive_subdir: hindcast       # required
 ├── state.yaml
 ├── <tool>.yaml                surface tool settings used
 ├── shield_log/
+├── regrid_log/
 ├── shield_driver.log
 ├── run_config.yaml
 └── restart.tar.gz             RESTART/, state.yaml, run_config.yaml, <tool>.yaml
@@ -405,18 +406,16 @@ shield_exe: /path/to/bin/202604.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 ```
 
 ```yaml
-# Container mode (single node)
-shield_use_container: true
+# Container preprocessing (SHiELD itself always runs from shield_exe)
 preprocess_use_container: true     # UFS_UTILS from the image, Python from envs/pyufs
-n_nodes: 1
 # must cover pyUFS and `realpath envs/pyufs`
 container_bindpath: ["/oscar", "/sss", "/users", "/jobtmp"]
 ```
 
-Images are pulled on first use (`run/image_build.log`) or in advance:
+The image is pulled on first use (`run/image_build.log`) or in advance:
 
 ```bash
-CONTAINERS_DIR=/path/to/containers TMP_DIR=/scratch bash tools/build/install_images.sh preprocess shield
+CONTAINERS_DIR=/path/to/containers TMP_DIR=/scratch bash tools/build/install_images.sh preprocess
 FORCE=1 CONTAINERS_DIR=/path/to/containers bash tools/build/install_images.sh preprocess    # pull again
 ```
 

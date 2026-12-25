@@ -99,10 +99,8 @@ class FV3State:
     case_root: str | None = None
     archive_root: str | None = None
     archive_subdir: str | None = None
-    shield_use_container: bool = False  # run SHiELD from shield_image (single node)
     preprocess_use_container: bool = False  # run UFS_UTILS from preprocess_image
     ufs_bin_dir: Path | None = None  # UFS_UTILS executables
-    shield_image: str | None = None
     preprocess_image: str | None = None
     containers_root: str | None = None
     container_bindpath: list[str] | None = None
@@ -280,10 +278,6 @@ class FV3State:
     def resume_run(self) -> bool:
         """Whether case_continue.sh resumes a failed segment."""
         return bool(int(os.getenv("CASE_CONTINUE_RUN", "0")))
-
-    @property
-    def multi_node(self) -> bool:
-        return bool(int(os.getenv("CASE_MULTI_NODE_FLAG", "0")))
 
     @property
     def ensemble_id(self) -> int:

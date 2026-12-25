@@ -3,6 +3,7 @@ import os
 import platform
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from fv3_scheduler import mpi_rank, mpi_size, scheduler
@@ -24,6 +25,28 @@ log = logging.getLogger("PREPROCESS")
 
 MPI_SIZE = mpi_size()  # number of MPI ranks
 MPI_RANK = mpi_rank()  # this rank
+MPI_ROOT = MPI_RANK == 0
+
+
+def barrier(name: str) -> None:
+    """Wait until every rank has reached `name`, using one marker file per rank.
+
+    The markers are in TMP, on the shared case directory, which each job empties.
+    """
+    folder = state.tmp / "mpi" / f"{state.restart_no}.{name}"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / str(MPI_RANK)).touch()
+    while len(os.listdir(folder)) < MPI_SIZE:
+        if (folder.parent / "failed").exists():
+            raise RuntimeError(f"A rank failed before barrier {name}; see LOGS/regrid")
+        time.sleep(1)
+
+
+def rank_share(items: list) -> list:
+    """The items of this rank, dealt back and forth (0 1 1 0), so that no rank gets
+    all the large ones that come first."""
+    turn = 2 * MPI_SIZE
+    return items[MPI_RANK::turn] + items[turn - 1 - MPI_RANK :: turn]
 
 
 # Release
@@ -35,8 +58,7 @@ def release_info() -> dict[str, str | None]:
     Called by the initial run, which stores them in state.yaml; log_release logs them.
     The branch is read from .git/HEAD of
     the pyUFS checkout (no git binary is needed inside the containers) and the
-    shield_exe with the shield_release from the run configuration, or the container
-    image when shield_use_container is true. Returns the values for state.yaml.
+    shield_exe with the shield_release from the run configuration. Returns the values for state.yaml.
     """
     branch = "unknown"
     try:
@@ -59,14 +81,9 @@ def release_info() -> dict[str, str | None]:
     else:
         ufs_utils = ufs_utils_version(config.get("ufs_bin_dir"))
 
-    if config.get("shield_use_container"):
-        image = config.get("shield_image")
-        name = Path(str(image)).name if image else ""
-        version = f"container image {name}".strip()
-    else:
-        shield_exe = os.path.expandvars(str(config.get("shield_exe") or "")).strip()
-        release = resolve_release(config.get("shield_release"))
-        version = f"{Path(shield_exe).name}, release {release}"
+    shield_exe = os.path.expandvars(str(config.get("shield_exe") or "")).strip()
+    release = resolve_release(config.get("shield_release"))
+    version = f"{Path(shield_exe).name}, release {release}"
 
     return {
         "pyufs_branch": branch,

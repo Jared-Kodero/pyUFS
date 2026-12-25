@@ -8,16 +8,14 @@ fix_src: null # str, required: writable static-data directory; missing files are
 case_root: null # str, required: case and run directory (<parent>/<case_name>); use scratch or a shared path to keep cases.
 archive_root: null # str, required when archive_data is true: archive base directory.
 archive_subdir: null # str: group directory below archive_root (e.g. hindcast); required with archive_data. Outputs: <archive_root>/<archive_subdir>/<parent>/<case_name>; <parent> is omitted when it equals archive_subdir.
-shield_use_container: false # false: native shield_exe (required for multi-node); true: shield_image on a single node.
 preprocess_use_container: false # false: native UFS_UTILS in ufs_bin_dir; true: preprocess_image, with the Python of envs/pyufs.
 ufs_bin_dir: null # str, required when preprocess_use_container is false: directory of the UFS_UTILS executables (chgres_cube, orog, ...); must exist.
-shield_image: null # str, required when shield_use_container is true: model container.
 preprocess_image: null # str, required when preprocess_use_container is true: preprocessing container.
 containers_root: null # str: container install directory; image paths must point here.
 container_bindpath: null # list of str, required for containers: existing paths to mount; include workflow directories, pyUFS and envs/pyufs.
 modules: null # list of str: host modules for the native shield_exe and, when ufs_bin_dir is set, for preprocessing and regridding.
 shield_release: "202411" # or "202604"; null selects 202411. Must match the release of shield_exe.
-shield_exe: null # str, required when shield_use_container is false: native executable of shield_release; must exist.
+shield_exe: null # str, required: native executable of shield_release; must exist.
 
 # 1. Job submission
 # n_cpus is rounded down to a multiple of n_nodes

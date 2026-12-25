@@ -64,8 +64,6 @@ Case identity and control
     CASE_DATA_SYMLINK        ``run`` (single case) or ``memNN`` (ensemble) link
                              created in the case directory
 Native or container
-    CASE_SHIELD_USE_CONTAINER       1 when ``shield_use_container`` is true (SHiELD runs
-                                    from ``shield_image``), else 0
     CASE_PREPROCESS_USE_CONTAINER   1 when ``preprocess_use_container`` is true
                                     (UFS_UTILS and regridding run from ``preprocess_image``)
     CASE_MODULES             ``modules`` joined by spaces, loaded by launchers/stage.sh when
@@ -75,7 +73,7 @@ Native or container
                              preprocess_image
 Paths
     PYUFS_DIR, CASE_ROOT_DIR, ARCHIVE_ROOT_DIR,
-    SHIELD_SIF, PREPROCESS_SIF, CONTAINERS_DIR,
+    PREPROCESS_SIF, CONTAINERS_DIR,
     CONTAINER_BINDPATH (base64 encoded, see ``get_paths``)
 
 The scheduler discards its own job output (``--output=/dev/null`` for Slurm): the job
@@ -177,7 +175,6 @@ def get_paths(cfg: dict):
 
     path_mapping = {
         "CASE_ROOT_DIR": "case_root",
-        "SHIELD_SIF": "shield_image",
         "PREPROCESS_SIF": "preprocess_image",
         "CONTAINERS_DIR": "containers_root",
         "ARCHIVE_ROOT_DIR": "archive_root",
@@ -220,9 +217,6 @@ def get_runtime_flags(cfg: dict) -> dict:
 
     One node gets ``mem``; several nodes get ``mem // ntasks`` per task times
     the tasks per node, since a total cannot be split evenly across nodes.
-
-    ``CASE_MULTI_NODE_FLAG`` is 1 for a multi-node job; case_run.sh then
-    runs the native executable directly instead of through the container.
     """
     n_tasks = cfg["CASE_NTASKS"]
     memory = cfg["CASE_JOB_MEM_GB"]
@@ -233,10 +227,7 @@ def get_runtime_flags(cfg: dict) -> dict:
             memory // n_tasks * cfg["CASE_NTASKS_PER_NODE"] if multi_node else memory
         )
 
-    return {
-        "CASE_MEM_GB_PER_NODE": "" if per_node is None else per_node,
-        "CASE_MULTI_NODE_FLAG": int(cfg["CASE_NNODES"] > 1),
-    }
+    return {"CASE_MEM_GB_PER_NODE": "" if per_node is None else per_node}
 
 
 def get_config():
@@ -246,10 +237,9 @@ def get_config():
     default file. The checks below stop the submission before anything is
     queued, so a bad request fails at the prompt rather than in the queue:
 
-    * ``shield_use_container`` and ``preprocess_use_container`` select the
-      execution mode explicitly. ``shield_exe`` and ``ufs_bin_dir`` are
-      required and must exist only when the matching switch is false, and the
-      SHiELD container is single-node only (see ``release.resolve_runtime``);
+    * ``preprocess_use_container`` selects the preprocessing mode explicitly.
+      ``shield_exe`` is required and must exist; ``ufs_bin_dir`` likewise when
+      the switch is false (see ``release.resolve_runtime``);
     * ``ensemble_run`` and ``n_ensembles`` must agree.
 
     Derived values:
@@ -325,14 +315,13 @@ def get_config():
         )
         sys.exit(1)
 
-    # The use_container switches choose the mode; native paths are checked only
-    # for a side that is not containerized.
+    # preprocess_use_container chooses the mode; ufs_bin_dir is checked only
+    # when preprocessing is not containerized.
     try:
-        mode = resolve_runtime(cfg, n_nodes)
+        mode = resolve_runtime(cfg)
     except ValueError as error:
         logger.error(error)
         sys.exit(1)
-    shield_use_container = mode["shield_use_container"]
     preprocess_use_container = mode["preprocess_use_container"]
     # Reject an unknown release before queueing.
     try:
@@ -442,7 +431,6 @@ def get_config():
         "CASE_ARCHIVE_SUBDIR": archive_subdir,
         "CASE_PREPROCESS_ONLY": preprocess_only,
         "CASE_NAME": case_name,
-        "CASE_SHIELD_USE_CONTAINER": int(shield_use_container),
         "CASE_PREPROCESS_USE_CONTAINER": int(preprocess_use_container),
         "PYUFS_PYTHON": pyufs_python,
         "CASE_MODULES": " ".join(str(m) for m in (cfg["modules"] or [])),

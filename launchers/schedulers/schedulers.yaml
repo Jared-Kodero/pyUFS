@@ -1,0 +1,29 @@
+slurm:
+  jobname_var: SLURM_JOB_NAME
+  launcher: [srun, --kill-on-bad-exit=1]
+  rank_opts:
+    - --mpi=pmix
+    - --distribution=block:block
+    - --cpu-bind=cores
+    - --ntasks-per-core=1
+  node_opts:
+    - --ntasks-per-node=1
+    - --cpus-per-task=$SLURM_CPUS_ON_NODE
+    - --cpu-bind=none
+    - --wait=0
+  size_vars: [OMPI_COMM_WORLD_SIZE, PMI_SIZE, SLURM_NTASKS]
+  rank_vars: [OMPI_COMM_WORLD_RANK, PMI_RANK, SLURM_PROCID]
+pbs:
+  jobname_var: PBS_JOBNAME
+  launcher: [mpiexec]
+  rank_opts: []
+  node_opts: [-ppn, "1"] # Open MPI: [--map-by, "ppr:1:node"]
+  size_vars: [OMPI_COMM_WORLD_SIZE, PMI_SIZE]
+  rank_vars: [OMPI_COMM_WORLD_RANK, PMI_RANK]
+none:
+  jobname_var: CASE_JOB_NAME
+  launcher: [mpiexec]
+  rank_opts: []
+  node_opts: []
+  size_vars: [OMPI_COMM_WORLD_SIZE, PMI_SIZE]
+  rank_vars: [OMPI_COMM_WORLD_RANK, PMI_RANK]

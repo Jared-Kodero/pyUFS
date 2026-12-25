@@ -5,12 +5,11 @@
 for all other keys are in ``config/run_config.yaml``, which is the same for every
 release. This module is the only place that reads and validates the value.
 
-``resolve_runtime`` checks the execution mode: SHiELD and UFS_UTILS each run
-from a native build or a container image, chosen only by the
-``shield_use_container`` and ``preprocess_use_container`` switches. A path key
-(``shield_exe``, ``ufs_bin_dir``) is required and checked only when its switch is
-false. The module imports nothing from the workflow, so case_submit.py can use it
-without a case directory.
+``resolve_runtime`` checks the execution mode: SHiELD runs from the native
+``shield_exe``; UFS_UTILS runs from a native build or a container image, chosen
+only by ``preprocess_use_container``. ``ufs_bin_dir`` is required and checked only
+when the switch is false. The module imports nothing from the workflow, so
+case_submit.py can use it without a case directory.
 """
 
 from __future__ import annotations
@@ -70,34 +69,21 @@ def _use_container(cfg: Mapping, component: str) -> bool:
     return value
 
 
-def resolve_runtime(cfg: Mapping, n_nodes: int) -> dict:
+def resolve_runtime(cfg: Mapping) -> dict:
     """Resolve and check the execution mode of a merged case configuration.
 
-    Returns the two switches plus ``shield_exe`` and ``ufs_bin_dir`` with
-    environment variables expanded. A path is returned empty in container mode.
+    Returns the switch plus ``shield_exe`` and ``ufs_bin_dir`` with environment
+    variables expanded. ``ufs_bin_dir`` is returned empty in container mode.
     Raises ``ValueError`` with an actionable message when the combination
-    cannot run: a missing or nonexistent native path, a non-boolean switch, or
-    the SHiELD container on more than one node (the image is single node only).
+    cannot run: a missing or nonexistent native path, or a non-boolean switch.
     """
-    shield_container = _use_container(cfg, "shield")
     prepro_container = _use_container(cfg, "preprocess")
 
-    shield_exe = ""
-    if shield_container:
-        if n_nodes > 1:
-            raise ValueError(
-                "shield_use_container: true runs on a single node. Set n_nodes: 1, "
-                + "or set shield_use_container: false and a native shield_exe."
-            )
-    else:
-        shield_exe = os.path.expandvars(str(cfg.get("shield_exe") or ""))
-        if not shield_exe:
-            raise ValueError(
-                "shield_use_container is false: set shield_exe to the native "
-                + "SHiELD executable, or set shield_use_container: true."
-            )
-        if not Path(shield_exe).is_file():
-            raise ValueError(f"shield_exe not found: {shield_exe}")
+    shield_exe = os.path.expandvars(str(cfg.get("shield_exe") or ""))
+    if not shield_exe:
+        raise ValueError("set shield_exe to the native SHiELD executable.")
+    if not Path(shield_exe).is_file():
+        raise ValueError(f"shield_exe not found: {shield_exe}")
 
     ufs_bin_dir = ""
     if not prepro_container:
@@ -111,7 +97,6 @@ def resolve_runtime(cfg: Mapping, n_nodes: int) -> dict:
             raise ValueError(f"ufs_bin_dir not found: {ufs_bin_dir}")
 
     return {
-        "shield_use_container": shield_container,
         "preprocess_use_container": prepro_container,
         "shield_exe": shield_exe,
         "ufs_bin_dir": ufs_bin_dir,

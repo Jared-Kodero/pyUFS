@@ -20,7 +20,7 @@ from fv3_pes_config import calc_cpu_alloc, get_grid_info
 from fv3_plot_grid import plot_grid
 from fv3_regional_bc import BC_INTERVAL_HOURS
 from fv3_restart_driver import restart_driver, stage_restart
-from fv3_runscripts import gen_shield_run_sh
+from fv3_runscripts import gen_regrid_run_sh, gen_shield_run_sh
 from fv3_runtime import log, log_release, release_info
 from fv3_scheduler import scheduler
 from fv3_state import (
@@ -92,10 +92,7 @@ def _log_initial_state(tool_configs: dict[str, dict]) -> None:
         log.info("UFS_UTILS directory: container image, %s", state.ufs_bin_dir)
     else:
         log.info("UFS_UTILS directory: %s", state.ufs_bin_dir)
-    if state.shield_use_container:
-        log.info("SHiELD executable: container image")
-    else:
-        log.info("SHiELD executable: %s", state.shield_exe)
+    log.info("SHiELD executable: %s", state.shield_exe)
     log.info("Python executable: %s", os.getenv("PYUFS_PYTHON"))
     settings = {k: v for cfg in tool_configs.values() for k, v in cfg.items()}
     for key, label in USER_FILES.items():
@@ -211,11 +208,9 @@ def _load_initial_state() -> None:
     state.update(release)
     state.update(merged_config)
     state.update(runtime_env)
-    # case_submit.py (release.resolve_runtime) checked the native paths. The use_container
-    # switches alone choose the mode; the path of a containerized side is ignored.
-    state.shield_exe = (
-        None if state.shield_use_container else os.path.expandvars(state.shield_exe)
-    )
+    # case_submit.py (release.resolve_runtime) checked the native paths.
+    # preprocess_use_container alone chooses its mode; ufs_bin_dir is then ignored.
+    state.shield_exe = os.path.expandvars(state.shield_exe)
     _ufs_bin_dir = (
         CONTAINER_UFS_BIN_DIR if state.preprocess_use_container else state.ufs_bin_dir
     )
@@ -391,6 +386,7 @@ def init_driver() -> None:
     update_table_files()
     update_fixed_files()
     gen_shield_run_sh()
+    gen_regrid_run_sh()
 
     hours = hours_since(os.environ["SESSION_START_TIME"])
     state.preprocess_hours[0] = round(hours, 2)
