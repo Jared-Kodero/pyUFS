@@ -6,7 +6,6 @@ fix_src: /oscar/data/deeps/shared/gfdl_shield/pyUFS/fix
 case_root: /jobtmp/$USER/gfdl_shield
 archive_root: $HOME/data/$USER/data/models/gfdl_shield/archive
 ufs_bin_dir: /oscar/data/deeps/shared/gfdl_shield/bin/preprocessing
-shield_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/shield.sif
 preprocess_image: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers/preprocess.sif
 containers_root: /oscar/data/deeps/shared/gfdl_shield/pyUFS/containers
 container_bindpath: ["/oscar", "/sss", "/users", "/jobtmp"]

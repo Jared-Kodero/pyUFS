@@ -36,7 +36,6 @@ mkdir -p "$CASE_DIR"
 # PULL MISSING IMAGES. install_images.sh skips images that exist and fails if one
 # cannot be pulled; it runs as a child process so its module/env changes do not leak.
 IMAGES=()
-if (( ${CASE_SHIELD_USE_CONTAINER:-0} == 1 )); then IMAGES+=(shield); fi
 if (( ${CASE_PREPROCESS_USE_CONTAINER:-0} == 1 )); then IMAGES+=(preprocess); fi
 if (( ${#IMAGES[@]} )); then
     bash "$PYUFS_DIR/tools/build/install_images.sh" "${IMAGES[@]}" > "$CASE_DIR/image_build.log" 2>&1
@@ -86,12 +85,7 @@ if (( CASE_PREPROCESS_ONLY == 1 )); then exit "$(<"$EXIT_CODE_FILE")"; fi
 
 if (( $(<"$EXIT_CODE_FILE") == 0 )); then $STAGE plugins || true; fi
 
-if (( ${CASE_SHIELD_USE_CONTAINER:-0} == 1 )); then
-    SHIELD_PREFIX="apptainer exec $SHIELD_SIF"
-    SHIELD="$SHIELD_PREFIX $CASE_DIR/shield"
-else
-    SHIELD="$CASE_DIR/shield"
-fi
+SHIELD="$CASE_DIR/shield"
 
 
 

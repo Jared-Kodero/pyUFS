@@ -68,10 +68,11 @@ def archive_case(case_dir: Path, archive_dir: Path, submit_dir: Path) -> None:
     for name in tool_configs:
         shutil.copy2(case_dir / name, archive_dir)
 
-    shield_log = archive_dir / "shield_log"
-    shield_log.mkdir(exist_ok=True)
-    if (case_dir / "LOGS" / "shield").is_dir():
-        shutil.copytree(case_dir / "LOGS" / "shield", shield_log, dirs_exist_ok=True)
+    for name in ("shield", "regrid"):
+        archived = archive_dir / f"{name}_log"
+        archived.mkdir(exist_ok=True)
+        if (case_dir / "LOGS" / name).is_dir():
+            shutil.copytree(case_dir / "LOGS" / name, archived, dirs_exist_ok=True)
 
     # A case started before the cold-start copy existed has none yet.
     if not (case_dir / "run_config.yaml").exists():

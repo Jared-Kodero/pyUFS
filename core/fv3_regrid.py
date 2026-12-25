@@ -18,14 +18,14 @@ import pandas as pd
 import xarray as xr
 import xesmf as xe
 from fv3_diag_files import diag_handles, load_variables, variables
-from fv3_runtime import exit_code
+from fv3_runtime import MPI_RANK, MPI_ROOT, MPI_SIZE, barrier, exit_code, rank_share
 from fv3_state import (
     load_fv3_state,
     save_fv3_state,
     setup_logging,
     update_walltime,
 )
-from fv3_utils import cres_to_deg, format_duration, hours_since
+from fv3_utils import cres_to_deg, format_duration, hours_since, redirect_streams
 
 warnings.filterwarnings("ignore")
 state = load_fv3_state()
@@ -522,7 +522,7 @@ def build_static_cache(
                 static[var] = (v.dims, v.values, {**v.attrs})
 
     cache.parent.mkdir(parents=True, exist_ok=True)
-    partial = cache.with_name(f".{cache.name}.partial")
+    partial = cache.with_name(f".{cache.name}.{MPI_RANK}.partial")
     static.to_netcdf(partial)
     os.replace(partial, cache)  # a cache is never left half written
     shutil.rmtree(out)
@@ -585,10 +585,17 @@ def merge_files(inputs: list[Path], target: Path) -> None:
     tmp = target.with_name(f".{target.name}.merge")
 
     try:
-        out = ds.sortby("time")
+        out = ds.sortby("time").chunk("auto")
         pack = pack_encoding(out, bool(state.get("pack_output")))
+        # File chunks match the dask blocks, so each is compressed and written once.
         encoding = {
-            var: {"zlib": True, "complevel": 4, **pack[var]} for var in out.data_vars
+            var: {
+                "zlib": True,
+                "complevel": 4,
+                "chunksizes": da.data.chunksize,
+                **pack[var],
+            }
+            for var, da in out.data_vars.items()
         }
         out.to_netcdf(tmp, format="NETCDF4", encoding=encoding)
     finally:
@@ -611,32 +618,41 @@ def merge_outputs() -> None:
     size = state.total_restarts if state.merge_freq < 0 else state.merge_freq
     width = max(2, len(str(-(-state.total_restarts // size))))
     tmp = state.output / ".tmp"
-    tmp.mkdir(exist_ok=True)
-
-    for path in sorted(state.output.glob("*.nc")):
-        is_part = re.fullmatch(r".+\.(global|regional|nest\d+)\.\d+", path.stem)
-        if is_part and path.name not in state.merged_files:
-            path.replace(tmp / path.name)
+    if MPI_ROOT:
+        tmp.mkdir(exist_ok=True)
+        for path in sorted(state.output.glob("*.nc")):
+            is_part = re.fullmatch(r".+\.(global|regional|nest\d+)\.\d+", path.stem)
+            if is_part and path.name not in state.merged_files:
+                path.replace(tmp / path.name)
+    barrier("moved")
 
     chunks: dict[tuple[str, int], list[Path]] = {}
     for path in sorted(tmp.glob("*.nc")):
         prefix, n = path.stem.rsplit(".", 1)
         chunks.setdefault((prefix, (int(n) - 1) // size + 1), []).append(path)
 
-    for (prefix, chunk), inputs in chunks.items():
+    def target_path(prefix: str, chunk: int) -> Path:
         tag = "" if size >= state.total_restarts else f".{chunk:0{width}d}"
-        target = state.output / f"{prefix}{tag}.nc"
+        return state.output / f"{prefix}{tag}.nc"
 
-        if target.name not in state.merged_files:
-            state.merged_files.append(target.name)
-            save_fv3_state()
+    if MPI_ROOT:  # record every target before any is written
+        names = [target_path(*key).name for key in chunks]
+        state.merged_files += [n for n in names if n not in state.merged_files]
+        save_fv3_state()
+    barrier("listed")  # every rank has the full list before inputs are removed
+
+    # Each output file has one writer, so ranks merge different files.
+    for (prefix, chunk), inputs in rank_share(list(chunks.items())):
+        target = target_path(prefix, chunk)
         if not target.exists():
             merge_files(inputs, target)
         add_static_fields(target, prefix.rsplit(".", 1)[1])
         for path in inputs:
             path.unlink()
 
-    shutil.rmtree(tmp)
+    barrier("merged")
+    if MPI_ROOT:
+        shutil.rmtree(tmp)
 
 
 # --------------------------------------------------------------------------- #
@@ -722,13 +738,14 @@ def regrid_stream(
         )
         return
 
-    fregrid_out = state.tmp / "fregrid" / "out"
+    scratch = state.tmp / f"rank{MPI_RANK}"  # ranks never share scratch files
+    fregrid_out = scratch / "fregrid" / "out"
     shutil.rmtree(fregrid_out, ignore_errors=True)
     fregrid_out.mkdir(parents=True, exist_ok=True)
 
     # Weights are computed once per source and target grid and reused by
     # every chunk and stream (regrid() removes them at the end).
-    weights_dir = state.tmp / "regrid_weights"
+    weights_dir = scratch / "regrid_weights"
     weights_dir.mkdir(parents=True, exist_ok=True)
     remap_file = weights_dir / f"{Path(input_mosaic).stem}.{nx}x{ny}.nc"
 
@@ -752,7 +769,7 @@ def regrid_stream(
     }
     weight_cmd = {k: v for k, v in cmd.items() if k not in ("input_file", "input_dir")}
     xregrid(**weight_cmd)  # weights only, before the parallel chunks read them
-    build_static_cache(weight_cmd, static_suffix, tiles_type, alias, state.tmp)
+    build_static_cache(weight_cmd, static_suffix, tiles_type, alias, scratch)
 
     chunk_size = 4  # number of variables to process in parallel
     chunks = [list(batch) for batch in batched(data_vars, chunk_size)]
@@ -812,7 +829,7 @@ def regrid_stream(
     if state.merge_freq == 0:
         add_static_fields(output_file, alias)
 
-    shutil.rmtree(state.tmp / "fregrid")
+    shutil.rmtree(scratch / "fregrid")
     elapsed = hours_since(start)
     took = format_duration(elapsed)
     log.info(
@@ -935,26 +952,36 @@ def regrid_regional_tile(handles: list, c_res: int):
 
 def regrid():
     start = time.time()
+    print("RANK", MPI_RANK)
+    print("SIZE", MPI_SIZE)
     load_variables()  # output names of the staged diag_table
     # remove spec and static files from the streams
     handles = [h for h in diag_handles() if "spec" not in h and "static" not in h]
     if state.gtype in ("regional_gfdl", "regional_esg"):
-        regrid_regional_tile(handles, state.c_res)
+        grids = [regrid_regional_tile]
     else:
-        regrid_global_tiles(handles, state.c_res)
-        regrid_nest_tiles(handles, state.c_res)
-    shutil.rmtree(state.tmp / "regrid_weights", ignore_errors=True)
+        grids = [regrid_global_tiles, regrid_nest_tiles]
+    # One task per grid and stream; the global grids, the larger ones, come first.
+    tasks = [(func, handle) for func in grids for handle in handles]
+    for func, handle in rank_share(tasks):
+        func([handle], state.c_res)
+    shutil.rmtree(state.tmp / f"rank{MPI_RANK}", ignore_errors=True)
+    barrier("regrid")
 
     last = state.restart_no == state.total_restarts - 1
     if last and state.merge_freq != 0:
         merge_start = time.time()
         merge_outputs()
-        log.info(
-            "%s merged output of %d segments in %s",
-            state.segment_label,
-            state.total_restarts,
-            format_duration(hours_since(merge_start)),
-        )
+        if MPI_ROOT:
+            log.info(
+                "%s merged output of %d segments in %s",
+                state.segment_label,
+                state.total_restarts,
+                format_duration(hours_since(merge_start)),
+            )
+
+    if not MPI_ROOT:  # the bookkeeping and state.yaml belong to rank 0
+        return
 
     static_path = Path(state.case_dir) / "STATIC"
 
@@ -978,10 +1005,15 @@ def regrid():
 
 
 if __name__ == "__main__":
-    setup_logging()
+    setup_logging()  # the handler keeps the main log; other output goes per rank
+    log_file = state.logs / "regrid" / f"regrid_{state.restart_no:03d}.{MPI_RANK}.log"
+    log_file.parent.mkdir(parents=True, exist_ok=True)
     try:
-        regrid()
+        with redirect_streams(log_file, log_file):
+            regrid()
 
-    except Exception:
+    except BaseException:  # includes sys.exit
+        (state.tmp / "mpi").mkdir(parents=True, exist_ok=True)
+        (state.tmp / "mpi" / "failed").touch()  # releases the ranks in barrier()
         exit_code(1)
         raise

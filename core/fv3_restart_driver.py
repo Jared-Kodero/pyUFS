@@ -9,7 +9,7 @@ from fv3_dirs import configure_directories
 from fv3_fixed_files import update_fixed_files
 from fv3_namelists import restart_config
 from fv3_regional_bc import link_bc_to_input
-from fv3_runscripts import gen_shield_run_sh
+from fv3_runscripts import gen_regrid_run_sh, gen_shield_run_sh
 from fv3_state import (
     load_fv3_state,
     log,
@@ -71,6 +71,7 @@ def restart_driver() -> None:
     link_bc_to_input()
 
     gen_shield_run_sh()
+    gen_regrid_run_sh()
 
     hours = hours_since(os.environ["SESSION_START_TIME"])
     state.preprocess_hours[state.restart_no] = round(hours, 2)

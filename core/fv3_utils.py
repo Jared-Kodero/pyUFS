@@ -32,7 +32,9 @@ log = logging.getLogger("PREPROCESS")
 
 # $PYUFS_DIR, the checkout, can be used in config paths (for example in include:).
 # The launchers export it to the jobs; this sets it for the submission scripts.
-os.environ.setdefault("PYUFS_DIR", str(Path(__file__).resolve().parent.parent))
+PYUFS_DIR = os.environ.setdefault(
+    "PYUFS_DIR", str(Path(__file__).resolve().parent.parent)
+)
 
 
 def handle_errors(exc_type: type, value: BaseException, tb: TracebackType) -> None:
