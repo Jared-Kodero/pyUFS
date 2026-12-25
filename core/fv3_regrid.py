@@ -31,7 +31,7 @@ warnings.filterwarnings("ignore")
 state = load_fv3_state()
 
 log = logging.getLogger("REGRIDDER")
-rank_log = logging.getLogger(f"REGRIDDER.RANK.{MPI_RANK}")  # this rank's details
+rank_log = logging.getLogger(f"REGRIDDER.RANK.{MPI_RANK}")
 
 py_ncpus = len(os.sched_getaffinity(0))
 
