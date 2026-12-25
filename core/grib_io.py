@@ -2,8 +2,6 @@
 GRIB I/O utilities using ecCodes.
 """
 
-import os
-import sys
 from pathlib import Path
 from typing import Literal
 
@@ -46,7 +44,9 @@ def get_grib_codes(
     -------
     dict
         ``discipline``, ``parameterCategory``, ``parameterNumber``, ``paramId``,
-        ``shortName``, ``name`` and ``units``, ready to use as variable attrs.
+        ``shortName``, ``name`` and ``units``, ready to use as variable attrs,
+        plus ``typeOfLevel`` and ``levtype``, which come from the sample message
+        unless the parameter definition sets them.
     """
 
     centres = {
@@ -128,8 +128,9 @@ def grid_coordinates(gid, tolerance: float = 1e-3) -> tuple[np.ndarray, np.ndarr
     first to the last row. The surface-cycle code of SHiELD (``setrmsk`` in
     ``sfcsub.F``) ignores the stored increments: it places the rows evenly
     between the first latitude and its mirror image, and the columns every
-    ``360 / Ni`` degrees from the first longitude. The same layout is used
-    here whenever it disagrees with the ecCodes axes by more than `tolerance`;
+    ``360 / Ni`` degrees from the first longitude. Here the rows are placed
+    evenly between the first and last latitudes (the same layout for a
+    symmetric grid), with the same columns, whenever it disagrees with the ecCodes axes by more than `tolerance`;
     otherwise the ecCodes coordinates are returned unchanged.
     """
     lat = eccodes.codes_get_array(gid, "latitudes")
@@ -138,7 +139,8 @@ def grid_coordinates(gid, tolerance: float = 1e-3) -> tuple[np.ndarray, np.ndarr
         return lat, lon
     ni, nj = int(eccodes.codes_get(gid, "Ni")), int(eccodes.codes_get(gid, "Nj"))
     rows, row = np.unique(lat, return_inverse=True)
-    cols, col = np.unique(np.mod(lon, 360.0), return_inverse=True)
+    half = 180.0 / ni  # wrap at -half a column so that 359.999 sorts next to 0
+    cols, col = np.unique(np.mod(lon + half, 360.0) - half, return_inverse=True)
     if rows.size != nj or cols.size != ni or nj < 2 or ni < 2:
         return lat, lon
     first = eccodes.codes_get(gid, "latitudeOfFirstGridPointInDegrees")
@@ -149,15 +151,14 @@ def grid_coordinates(gid, tolerance: float = 1e-3) -> tuple[np.ndarray, np.ndarr
     # Rounded increments make ni * step differ from 360 by a fraction of a percent.
     if abs(step * ni - 360.0) > 3.6:  # not a global grid: keep the stored spacing
         return lat, lon
-    wanted_cols = np.sort(np.mod(start + np.arange(ni) * (360.0 / ni), 360.0))
+    wanted_cols = np.mod(start + np.arange(ni) * (360.0 / ni) + half, 360.0) - half
+    wanted_cols.sort()
     fix_lat = np.abs(rows - wanted_rows).max() > tolerance
-    # Compare on the circle: a column at 359.999 and one at 0.0 are neighbours.
-    gap = np.abs(cols - wanted_cols)
-    fix_lon = np.minimum(gap, 360.0 - gap).max() > tolerance
+    fix_lon = np.abs(cols - wanted_cols).max() > tolerance
     if fix_lat:
         lat = wanted_rows[row]
     if fix_lon:
-        lon = wanted_cols[col]
+        lon = np.mod(wanted_cols[col], 360.0)
     return lat, lon
 
 
@@ -220,19 +221,16 @@ def open_grib(path: str | Path) -> xr.DataTree:
                         grids[grid] = (coords, (lat.size,), (np.arange(lat.size),))
                 level_type = eccodes.codes_get(gid, "typeOfLevel")
                 name = eccodes.codes_get(gid, "shortName")
-                # Climatological products (e.g. GRIB1 timeRangeIndicator 51)
-                # have no computable validity time; use the reference time.
-                # eccodes logs that failure, so mute it for this read only.
-                with open(os.devnull, "w") as null:
-                    eccodes.codes_context_set_logging(null)
-                    try:
-                        date = eccodes.codes_get(gid, "validityDate")
-                        clock = eccodes.codes_get(gid, "validityTime")
-                    except eccodes.CodesInternalError:
-                        date = eccodes.codes_get(gid, "dataDate")
-                        clock = eccodes.codes_get(gid, "dataTime")
-                    finally:
-                        eccodes.codes_context_set_logging(sys.__stderr__)
+                # Climatological products (GRIB1 timeRangeIndicator 51) have no
+                # computable validity time; use the reference time.
+                prefix = (
+                    "data"
+                    if eccodes.codes_get(gid, "edition") == 1
+                    and eccodes.codes_get(gid, "timeRangeIndicator", int) == 51
+                    else "validity"
+                )
+                date = eccodes.codes_get(gid, f"{prefix}Date")
+                clock = eccodes.codes_get(gid, f"{prefix}Time")
                 date, clock = f"{date:08d}", f"{clock:04d}"
                 time = np.datetime64(
                     f"{date[:4]}-{date[4:6]}-{date[6:]}T{clock[:2]}:{clock[2:]}", "ns"
@@ -378,10 +376,12 @@ def save_grib(
     Layers are matched by both ``topLevel`` and ``bottomLevel`` coordinates.
     Unchanged fields are copied bit for bit, while edited fields are
     re-encoded with the template packing, where NaN values become missing.
-    The spatial grid must be complete. Variables added to an existing node
+    The spatial grid must be complete, and each variable must keep its time and
+    level coordinates. Variables added to an existing node
     are appended: each field clones a template message of that node at the
     same time and takes its parameter from the variable's
     ``discipline/parameterCategory/parameterNumber`` or ``paramId`` attributes.
+    Their ``units`` attribute must equal the GRIB units of that parameter.
     All-NaN slots of added variables are skipped.
 
     Parameters
@@ -509,6 +509,10 @@ def save_grib(
                     dataset = tree[node].to_dataset()
                     field = dataset[name]
                     for dim, key in (("time", time), (level_type, level)):
+                        if dim not in field.coords:
+                            raise ValueError(
+                                f"{node}/{name}: {dim} coordinate is missing"
+                            )
                         if isinstance(key, tuple):
                             if any(
                                 k not in field.coords
@@ -543,11 +547,7 @@ def save_grib(
                                 field = None
                         elif dim in field.dims and key in dataset.indexes[dim]:
                             field = field.sel({dim: key})
-                        elif (
-                            dim in field.coords
-                            and field[dim].ndim == 0
-                            and field[dim].values != key
-                        ):
+                        elif field[dim].ndim == 0 and field[dim].values != key:
                             field = None
                         if field is None or dim in field.dims:
                             field = None
@@ -613,6 +613,9 @@ def save_grib(
                         try:
                             for key, value in codes:
                                 eccodes.codes_set(gid, key, value)
+                            units = eccodes.codes_get(gid, "units")
+                            if array.attrs["units"] != units:
+                                raise ValueError(f"{label}: units must be {units!r}")
                             layer = "layer" in level_type.lower() or (
                                 eccodes.codes_is_defined(
                                     gid, "typeOfSecondFixedSurface"
