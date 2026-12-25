@@ -13,6 +13,7 @@ from fv3_runtime import get_launcher
 from fv3_stage_data import stage_files
 from fv3_state import state
 from fv3_utils import (
+    PYUFS_DIR,
     copy_file,
     load_overrides,
     read_config_block,
@@ -22,8 +23,7 @@ from fv3_utils import (
 
 log = logging.getLogger("PREPROCESS")
 
-SRC_DIR = Path(__file__).resolve().parent  # <repo>/core
-DEFAULT_CFG_PATH = SRC_DIR.parent / "config" / "chgres_cube.yaml"
+DEFAULT_CFG_PATH = PYUFS_DIR / "config" / "chgres_cube.yaml"
 
 # A chgres_cube config is a flat dict of namelist keys. Defaults come from
 # DEFAULT_CFG_PATH; the driver and the user's per-domain files override them.

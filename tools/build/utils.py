@@ -8,11 +8,11 @@ import shlex
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent.parent
 BUILD_ROOT = Path("/tmp") / (os.environ.get("USER") or Path.home().name)
 
 # The build scripts read the configuration (config/) through core/.
-sys.path.insert(0, str(REPO / "core"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "core"))
+from fv3_utils import PYUFS_DIR as REPO
 from fv3_utils import dump_yaml, load_config  # noqa: F401 (dump_yaml is re-exported)
 
 

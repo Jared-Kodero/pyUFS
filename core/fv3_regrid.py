@@ -31,6 +31,7 @@ warnings.filterwarnings("ignore")
 state = load_fv3_state()
 
 log = logging.getLogger("REGRIDDER")
+rank_log = logging.getLogger(f"REGRIDDER.RANK.{MPI_RANK}")  # this rank's details
 
 py_ncpus = len(os.sched_getaffinity(0))
 
@@ -644,11 +645,14 @@ def merge_outputs() -> None:
     # Each output file has one writer, so ranks merge different files.
     for (prefix, chunk), inputs in rank_share(list(chunks.items())):
         target = target_path(prefix, chunk)
+        start = time.time()
         if not target.exists():
             merge_files(inputs, target)
         add_static_fields(target, prefix.rsplit(".", 1)[1])
         for path in inputs:
             path.unlink()
+        took = format_duration(hours_since(start))
+        rank_log.info("Merged %d files into %s in %s", len(inputs), target.name, took)
 
     barrier("merged")
     if MPI_ROOT:
@@ -773,6 +777,13 @@ def regrid_stream(
 
     chunk_size = 4  # number of variables to process in parallel
     chunks = [list(batch) for batch in batched(data_vars, chunk_size)]
+    rank_log.info(
+        "%s (%s): %d variables, %d month blocks",
+        handle,
+        tiles_type,
+        len(data_vars),
+        len(blocks),
+    )
 
     # One task per batch of variables and month of the segment; the months are joined below.
     tasks = [
@@ -832,7 +843,7 @@ def regrid_stream(
     shutil.rmtree(scratch / "fregrid")
     elapsed = hours_since(start)
     took = format_duration(elapsed)
-    log.info(
+    rank_log.info(
         "%s regridded %s (%s) in %s", state.segment_label, handle, tiles_type, took
     )
 
@@ -952,8 +963,7 @@ def regrid_regional_tile(handles: list, c_res: int):
 
 def regrid():
     start = time.time()
-    print("RANK", MPI_RANK)
-    print("SIZE", MPI_SIZE)
+    rank_log.info("Rank %d of %d", MPI_RANK, MPI_SIZE)
     load_variables()  # output names of the staged diag_table
     # remove spec and static files from the streams
     handles = [h for h in diag_handles() if "spec" not in h and "static" not in h]
@@ -964,6 +974,7 @@ def regrid():
     # One task per grid and stream; the global grids, the larger ones, come first.
     tasks = [(func, handle) for func in grids for handle in handles]
     for func, handle in rank_share(tasks):
+        rank_log.info("Starting %s for %s", func.__name__, handle)
         func([handle], state.c_res)
     shutil.rmtree(state.tmp / f"rank{MPI_RANK}", ignore_errors=True)
     barrier("regrid")
@@ -1010,6 +1021,7 @@ if __name__ == "__main__":
     log_file.parent.mkdir(parents=True, exist_ok=True)
     try:
         with redirect_streams(log_file, log_file):
+            setup_logging(rank_log.name)
             regrid()
 
     except BaseException:  # includes sys.exit

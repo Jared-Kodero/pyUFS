@@ -19,9 +19,9 @@ from pathlib import Path
 
 import pandas as pd
 from fv3_state import state
-from fv3_utils import copy_file, dump_yaml, open_yaml
+from fv3_utils import PYUFS_DIR, copy_file, dump_yaml, open_yaml
 
-DIAG_FIELD_CSV = Path(__file__).resolve().parent.parent / "tables" / "diag_field.csv"
+DIAG_FIELD_CSV = PYUFS_DIR / "tables" / "diag_field.csv"
 
 
 class AsciiDiagTable:

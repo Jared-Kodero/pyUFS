@@ -8,8 +8,8 @@ release. This module is the only place that reads and validates the value.
 ``resolve_runtime`` checks the execution mode: SHiELD runs from the native
 ``shield_exe``; UFS_UTILS runs from a native build or a container image, chosen
 only by ``preprocess_use_container``. ``ufs_bin_dir`` is required and checked only
-when the switch is false. The module imports nothing from the workflow, so
-case_submit.py can use it without a case directory.
+when the switch is false. The module imports only fv3_utils from the
+workflow, so case_submit.py can use it without a case directory.
 """
 
 from __future__ import annotations
@@ -18,8 +18,9 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-TEMPLATE_DIR = ROOT_DIR / "templates"
+from fv3_utils import PYUFS_DIR
+
+TEMPLATE_DIR = PYUFS_DIR / "templates"
 # Add a release here together with its templates/<release>.*.yaml files.
 VALID_RELEASES = ("202411", "202604")
 DEFAULT_RELEASE = "202411"

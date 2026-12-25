@@ -13,6 +13,7 @@ from typing import Any
 
 import pandas as pd
 from fv3_utils import (
+    PYUFS_DIR,
     FlowListDumper,
     dump_yaml,
     format_forecast_length,
@@ -23,18 +24,30 @@ from fv3_utils import (
 )
 
 log_format = "%(asctime)s - %(name)-10s - %(levelname)-7s - %(message)s"
+date_format = "%Y-%m-%d %H:%M:%S %Z"
 
 
-def setup_logging() -> None:
+def setup_logging(name: str | None = None) -> None:
     """Configure the root logger of the workflow processes, in the local time of the
     node (zone abbreviation shown).
+
+    With ``name``, only that logger gets a handler, on the current stderr, and its
+    records do not propagate to the root logger.
 
     Called by the entry points, not at import, so importing a module never replaces
     the handlers of the importing program.
     """
+    if name:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter(log_format, date_format))
+        logger = logging.getLogger(name)
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+        return
     logging.basicConfig(
         format=log_format,
-        datefmt="%Y-%m-%d %H:%M:%S %Z",
+        datefmt=date_format,
         level=logging.INFO,
         handlers=[logging.StreamHandler()],
         force=True,
@@ -244,7 +257,7 @@ class FV3State:
     @property
     def pyufs(self) -> Path:
         """The checkout containing this file."""
-        return Path(__file__).resolve().parent.parent
+        return PYUFS_DIR
 
     @property
     def configs(self) -> Path:
