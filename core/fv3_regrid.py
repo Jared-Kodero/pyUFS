@@ -18,7 +18,7 @@ import pandas as pd
 import xarray as xr
 import xesmf as xe
 from fv3_diag_files import diag_handles, load_variables, variables
-from fv3_runtime import MPI_RANK, MPI_ROOT, MPI_SIZE, barrier, exit_code, rank_share
+from fv3_runtime import MPI_RANK, MPI_ROOT, MPI_SIZE, exit_code, mpi_barrier, rank_share
 from fv3_state import (
     load_fv3_state,
     save_fv3_state,
@@ -625,7 +625,7 @@ def merge_outputs() -> None:
             is_part = re.fullmatch(r".+\.(global|regional|nest\d+)\.\d+", path.stem)
             if is_part and path.name not in state.merged_files:
                 path.replace(tmp / path.name)
-    barrier("moved")
+    mpi_barrier("moved")
 
     chunks: dict[tuple[str, int], list[Path]] = {}
     for path in sorted(tmp.glob("*.nc")):
@@ -640,7 +640,7 @@ def merge_outputs() -> None:
         names = [target_path(*key).name for key in chunks]
         state.merged_files += [n for n in names if n not in state.merged_files]
         save_fv3_state()
-    barrier("listed")  # every rank has the full list before inputs are removed
+    mpi_barrier("listed")  # every rank has the full list before inputs are removed
 
     # Each output file has one writer, so ranks merge different files.
     for (prefix, chunk), inputs in rank_share(list(chunks.items())):
@@ -654,7 +654,7 @@ def merge_outputs() -> None:
         took = format_duration(hours_since(start))
         rank_log.info("Merged %d files into %s in %s", len(inputs), target.name, took)
 
-    barrier("merged")
+    mpi_barrier("merged")
     if MPI_ROOT:
         shutil.rmtree(tmp)
 
@@ -977,7 +977,7 @@ def regrid():
         rank_log.info("Starting %s for %s", func.__name__, handle)
         func([handle], state.c_res)
     shutil.rmtree(state.tmp / f"rank{MPI_RANK}", ignore_errors=True)
-    barrier("regrid")
+    mpi_barrier("regrid")
 
     last = state.restart_no == state.total_restarts - 1
     if last and state.merge_freq != 0:

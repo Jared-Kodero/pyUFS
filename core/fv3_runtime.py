@@ -28,7 +28,7 @@ MPI_RANK = mpi_rank()  # this rank
 MPI_ROOT = MPI_RANK == 0
 
 
-def barrier(name: str) -> None:
+def mpi_barrier(name: str) -> None:
     """Wait until every rank has reached `name`, using one marker file per rank.
 
     The markers are in TMP, on the shared case directory, which each job empties.
