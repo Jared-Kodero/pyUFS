@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import platform
 import re
 import shutil
 import sys
@@ -18,7 +19,15 @@ import pandas as pd
 import xarray as xr
 import xesmf as xe
 from fv3_diag_files import diag_handles, load_variables, variables
-from fv3_runtime import MPI_RANK, MPI_ROOT, MPI_SIZE, exit_code, mpi_barrier, rank_share
+from fv3_mpi import (
+    MPI_RANK,
+    MPI_ROOT,
+    MPI_SIZE,
+    mpi_barrier,
+    mpi_mark_failed,
+    mpi_rank_share,
+)
+from fv3_runtime import exit_code
 from fv3_state import (
     load_fv3_state,
     save_fv3_state,
@@ -599,6 +608,8 @@ def merge_files(inputs: list[Path], target: Path) -> None:
             for var, da in out.data_vars.items()
         }
         out.to_netcdf(tmp, format="NETCDF4", encoding=encoding)
+        chunks = {var: enc["chunksizes"] for var, enc in encoding.items()}
+        rank_log.info("%s: %d inputs, chunks %s", target.name, len(inputs), chunks)
     finally:
         ds.close()  # sortby returns a new object, so close the opened files here
 
@@ -643,7 +654,7 @@ def merge_outputs() -> None:
     mpi_barrier("listed")  # every rank has the full list before inputs are removed
 
     # Each output file has one writer, so ranks merge different files.
-    for (prefix, chunk), inputs in rank_share(list(chunks.items())):
+    for (prefix, chunk), inputs in mpi_rank_share(list(chunks.items())):
         target = target_path(prefix, chunk)
         start = time.time()
         if not target.exists():
@@ -694,6 +705,10 @@ def month_blocks(
     changes = (np.flatnonzero(steps) + 1).tolist()
     bounds = [0, *changes, len(month)]
     return [slice(a, b) for a, b in pairwise(bounds)]
+
+
+def log_time(stage: str, start: float) -> None:
+    rank_log.info("%s: %s", stage, format_duration(hours_since(start)))
 
 
 def regrid_stream(
@@ -772,17 +787,26 @@ def regrid_stream(
         "fill_missing": False,
     }
     weight_cmd = {k: v for k, v in cmd.items() if k not in ("input_file", "input_dir")}
+    lap = time.time()
     xregrid(**weight_cmd)  # weights only, before the parallel chunks read them
+    log_time("Weights", lap)
+    lap = time.time()
     build_static_cache(weight_cmd, static_suffix, tiles_type, alias, scratch)
+    log_time("Static fields", lap)
 
     chunk_size = 4  # number of variables to process in parallel
     chunks = [list(batch) for batch in batched(data_vars, chunk_size)]
     rank_log.info(
-        "%s (%s): %d variables, %d month blocks",
-        handle,
+        "%s (%s): %d time steps to %d x %d, %d variables in %d x %d batches: %s",
+        hist_ds_file.name,
         tiles_type,
+        blocks[-1].stop,
+        nx,
+        ny,
         len(data_vars),
+        len(chunks),
         len(blocks),
+        ", ".join(data_vars),
     )
 
     # One task per batch of variables and month of the segment; the months are joined below.
@@ -797,12 +821,15 @@ def regrid_stream(
         for block in blocks
         for chunk in chunks
     ]
+    lap = time.time()
     dask.compute(
         *tasks,
         scheduler=state.dask_scheduler,
         num_workers=min(len(tasks), py_ncpus),
         chunksize=1,
     )
+    log_time("Interpolation", lap)
+    lap = time.time()
 
     files = sorted(fregrid_out.glob("*.nc"))
 
@@ -839,6 +866,10 @@ def regrid_stream(
 
     if state.merge_freq == 0:
         add_static_fields(output_file, alias)
+
+    log_time("Join and write", lap)
+    size_mb = output_file.stat().st_size / 1e6
+    rank_log.info("Wrote %s (%.1f MB)", output_file, size_mb)
 
     shutil.rmtree(scratch / "fregrid")
     elapsed = hours_since(start)
@@ -882,9 +913,6 @@ def regrid_global_tiles(handles: list, c_res: int):
 
 
 def regrid_nest_tiles(handles: list, c_res: int):
-    if state.gtype != "nest":
-        return
-
     refine_ratio = state.refine_ratio
     for i in range(len(refine_ratio)):
         nest = i + 1
@@ -963,17 +991,31 @@ def regrid_regional_tile(handles: list, c_res: int):
 
 def regrid():
     start = time.time()
-    rank_log.info("Rank %d of %d", MPI_RANK, MPI_SIZE)
+    rank_log.info(
+        "Rank %d of %d on %s: %d CPUs, dask %s",
+        MPI_RANK,
+        MPI_SIZE,
+        platform.node(),
+        py_ncpus,
+        state.dask_scheduler,
+    )
     load_variables()  # output names of the staged diag_table
     # remove spec and static files from the streams
     handles = [h for h in diag_handles() if "spec" not in h and "static" not in h]
     if state.gtype in ("regional_gfdl", "regional_esg"):
         grids = [regrid_regional_tile]
     else:
-        grids = [regrid_global_tiles, regrid_nest_tiles]
+        grids = [regrid_global_tiles]
+        if state.gtype == "nest":
+            grids.append(regrid_nest_tiles)
     # One task per grid and stream; the global grids, the larger ones, come first.
     tasks = [(func, handle) for func in grids for handle in handles]
-    for func, handle in rank_share(tasks):
+    share = mpi_rank_share(tasks)
+    names = [f"{func.__name__} {handle}" for func, handle in share]
+    rank_log.info(
+        "%d of %d tasks: %s", len(share), len(tasks), ", ".join(names) or "none"
+    )
+    for func, handle in share:
         rank_log.info("Starting %s for %s", func.__name__, handle)
         func([handle], state.c_res)
     shutil.rmtree(state.tmp / f"rank{MPI_RANK}", ignore_errors=True)
@@ -1025,7 +1067,6 @@ if __name__ == "__main__":
             regrid()
 
     except BaseException:  # includes sys.exit
-        (state.tmp / "mpi").mkdir(parents=True, exist_ok=True)
-        (state.tmp / "mpi" / "failed").touch()  # releases the ranks in barrier()
+        mpi_mark_failed()
         exit_code(1)
         raise

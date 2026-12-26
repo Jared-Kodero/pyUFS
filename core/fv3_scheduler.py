@@ -43,11 +43,3 @@ SCHEDULERS: dict[str, dict] = load_config(
 
 # The scheduler of this job.
 scheduler = Scheduler(**SCHEDULERS[os.environ.get("CASE_SCHEDULER") or "slurm"])
-
-
-def mpi_size() -> int:
-    return int(next(filter(None, map(os.environ.get, scheduler.size_vars)), 1))
-
-
-def mpi_rank() -> int:
-    return int(next(filter(None, map(os.environ.get, scheduler.rank_vars)), 0))

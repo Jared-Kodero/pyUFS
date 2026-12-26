@@ -12,7 +12,7 @@ constraint_node: null
 exclusive_node: false
 walltime: 2
 n_nodes: 2
-n_cpus: 48
+n_cpus: 96
 partition: batch
 n_cpus_per_task: 1
 preprocess_use_container: false
@@ -24,7 +24,7 @@ run_length: 2
 run_length_units: hours
 resubmit: 3
 merge_freq: -1
-c_res: C96
+c_res: C384
 gtype: uniform
 levels: 64
 generate_ic_data: true

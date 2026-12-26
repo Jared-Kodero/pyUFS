@@ -3,10 +3,9 @@ import os
 import platform
 import shutil
 import sys
-import time
 from pathlib import Path
 
-from fv3_scheduler import mpi_rank, mpi_size, scheduler
+from fv3_scheduler import scheduler
 from fv3_state import state
 from fv3_update_fix import ensure_fix_file, missing_message
 from fv3_utils import (
@@ -21,32 +20,6 @@ from fv3_utils import (
 from release import resolve_release
 
 log = logging.getLogger("PREPROCESS")
-
-
-MPI_SIZE = mpi_size()  # number of MPI ranks
-MPI_RANK = mpi_rank()  # this rank
-MPI_ROOT = MPI_RANK == 0
-
-
-def mpi_barrier(name: str) -> None:
-    """Wait until every rank has reached `name`, using one marker file per rank.
-
-    The markers are in TMP, on the shared case directory, which each job empties.
-    """
-    folder = state.tmp / "mpi" / f"{state.restart_no}.{name}"
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / str(MPI_RANK)).touch()
-    while len(os.listdir(folder)) < MPI_SIZE:
-        if (folder.parent / "failed").exists():
-            raise RuntimeError(f"A rank failed before barrier {name}; see LOGS/regrid")
-        time.sleep(1)
-
-
-def rank_share(items: list) -> list:
-    """The items of this rank, dealt back and forth (0 1 1 0), so that no rank gets
-    all the large ones that come first."""
-    turn = 2 * MPI_SIZE
-    return items[MPI_RANK::turn] + items[turn - 1 - MPI_RANK :: turn]
 
 
 # Release

@@ -37,6 +37,7 @@ def gen_regrid_run_sh() -> None:
     output_path.write_text(f"""#!/bin/sh
 
 unset SLURM_CPUS_PER_TASK
+unset SLURM_CPUS_PER_TASK
 exec {" ".join(launcher)} "$@"
 
 
