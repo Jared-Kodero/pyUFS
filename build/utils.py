@@ -10,17 +10,20 @@ import subprocess
 import sys
 from pathlib import Path
 
-BUILD_ROOT = Path("/tmp") / (os.environ.get("USER") or Path.home().name)
-
 # The build scripts read the configuration (config/) through core/.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
 from fv3_utils import PYUFS_DIR as REPO
 from fv3_utils import dump_yaml, load_config  # noqa: F401 (dump_yaml is re-exported)
 
+BUILD_CONFIG = load_config(Path(__file__).with_name("build.yaml"))
+BUILD_ROOT = Path(BUILD_CONFIG["build_root"]) / (
+    os.environ.get("USER") or Path.home().name
+)
 
-def site_config(site: Path) -> dict:
-    """Repository defaults with the settings of a site file."""
-    return load_config(REPO / "config" / "run_config.yaml") | load_config(site)
+
+def machine_config(path: Path) -> dict:
+    """Repository defaults with the settings of a machine file."""
+    return load_config(REPO / "config" / "run_config.yaml") | load_config(path)
 
 
 def bash(script: str, cwd: Path | None = None, capture: bool = False) -> str:
@@ -85,7 +88,7 @@ def module_script(modules: list[str]) -> str:
         "fi\n"
         'source "$MODULESHOME/init/sh"\n'
     )
-    # Last on PATH: what build_basics.py added for the site, e.g. NCO.
+    # Last on PATH: what build_basics.py added for the machine, e.g. NCO.
     return init + loads + f'export PATH="$PATH:{deps}/bin"\n'
 
 

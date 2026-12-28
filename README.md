@@ -21,10 +21,10 @@ shield_exe: /path/to/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 ufs_bin_dir: /path/to/bin/preprocessing
 ```
 
-Site settings (`fix_src`, `case_root`, `archive_root`, `shield_exe`, `ufs_bin_dir`, `modules` and `partition`) are empty in `config/run_config.yaml`. Include the file of your site from `config/site/` in each case, or set the keys in the case:
+Machine settings (`fix_src`, `case_root`, `archive_root`, `shield_exe`, `ufs_bin_dir`, `modules` and `partition`) are empty in `config/run_config.yaml`. Include the file of your machine from `config/machines/` in each case, or set the keys in the case:
 
 ```yaml
-include: $PYUFS_DIR/config/site/oscar.yaml   # Oscar; config/site/pbs.yaml is a template
+include: $PYUFS_DIR/config/machines/oscar.yaml   # Oscar; config/machines/pbs.yaml is a template
 # or, on another system:
 fix_src: /path/to/fix
 case_root: /scratch/$USER/gfdl_shield
@@ -60,7 +60,7 @@ Share settings between cases:
 
 ```yaml
 # ~/cases/test/run_config.yaml
-include: ../common/site.yaml   # its keys apply unless set here
+include: ../common/machine.yaml   # its keys apply unless set here
 c_res: C192
 ```
 
@@ -405,11 +405,11 @@ shield_release: "202604"       # default "202411"; must match shield_exe
 shield_exe: /path/to/bin/202604.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 ```
 
-`setup_all.sh --site PATH` (default `config/site/oscar.yaml`) builds with the `modules` of that site file. HDF5 and NetCDF must have parallel I/O.
+`setup_all.sh --machine-config PATH` (default `config/machines/oscar.yaml`) builds with the `modules` of that machine file. HDF5 and NetCDF must have parallel I/O.
 
 ### Machines without environment modules
 
-When the site file has no `modules` (empty, null or missing), provide gcc, g++, gfortran (10 or later), CMake (3.26 or later), make, m4, perl, pkg-config, git and curl, and for FRE-NCtools and NCO also autoconf, automake and libtool. `build_basics.py` builds flex and bison, which NCO needs, if they are missing. The libraries come from your environment or from `build/build_basics.py`, which nothing runs for you:
+When the machine file has no `modules` (empty, null or missing), provide gcc, g++, gfortran (10 or later), CMake (3.26 or later), make, m4, perl, pkg-config, git and curl, and for FRE-NCtools and NCO also autoconf, automake and libtool. `build_basics.py` builds flex and bison, which NCO needs, if they are missing. The libraries come from your environment or from `build/build_basics.py`, which nothing runs for you:
 
 ```bash
 envs/pyufs/bin/python build/build_basics.py all                    # every library, and NCO
@@ -419,17 +419,17 @@ envs/pyufs/bin/python build/build_basics.py netcdf-fortran esmf    # or only som
 It builds the newest releases into `bin/deps/`, including dependencies that `bin/deps` lacks, on all available cores (`-j` to change). `bin/deps/libs.yaml` records versions and paths, and builds and jobs source `bin/deps/env.sh`. A build that lacks a library stops with the command to run.
 
 ```bash
-./setup_all.sh --site config/site/generic.yaml --all
+./setup_all.sh --machine-config config/machines/generic.yaml --all
 ```
 
 ```yaml
 # run_config.yaml of each case
-include: /path/to/pyUFS/config/site/generic.yaml   # paths, scheduler: none, no modules
+include: /path/to/pyUFS/config/machines/generic.yaml   # paths, scheduler: none, no modules
 ```
 
 ### FRE-NCtools
 
-`build/build_fre_nctools.py --site PATH` installs the newest FRE-NCtools release, with MPI, to `bin/fre_nctools/`, and needs NCO (from the system, an `nco` module, or `build_basics.py nco`) (`--skip-fre` leaves it out of `setup_all.sh`). pyUFS jobs do not use it: add `bin/fre_nctools/bin` to `PATH` for interactive work, after loading the site modules.
+`build/build_fre_nctools.py --machine-config PATH` installs the newest FRE-NCtools release, with MPI, to `bin/fre_nctools/`, and needs NCO (from the system, an `nco` module, or `build_basics.py nco`) (`--skip-fre` leaves it out of `setup_all.sh`). pyUFS jobs do not use it: add `bin/fre_nctools/bin` to `PATH` for interactive work, after loading the machine modules.
 
 ## 14. Troubleshooting
 
@@ -450,19 +450,19 @@ Fix the cause, then `case_continue.sh`.
 
 ## 15. Schedulers
 
-`scheduler` selects how a case is submitted: `slurm` (default), `pbs` or `none` (no scheduler, for a laptop or workstation). Site paths and modules go in an included site file (`config/site/`); how each scheduler translates the keys is in [docs/internals.md](docs/internals.md#schedulers).
+`scheduler` selects how a case is submitted: `slurm` (default), `pbs` or `none` (no scheduler, for a laptop or workstation). Machine paths and modules go in an included machine file (`config/machines/`); how each scheduler translates the keys is in [docs/internals.md](docs/internals.md#schedulers).
 
 ```yaml
 # Slurm (default)
 scheduler: slurm
 partition: batch
-account: null                   # --account, if the site needs one
+account: null                   # --account, if the machine needs one
 n_nodes: 2
 n_cpus: 96
 ```
 
 ```yaml
-# PBS Pro, e.g. NCAR Derecho (config/site/pbs.yaml)
+# PBS Pro, e.g. NCAR Derecho (config/machines/pbs.yaml)
 scheduler: pbs
 partition: main                 # queue
 account: PROJECT_CODE

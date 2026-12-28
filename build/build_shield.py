@@ -7,7 +7,7 @@
     python build/build_shield.py --release 202604 --no-compile
 
 What the script does, in order:
- 1. Load the host modules of the site file (the same ones a run uses). Without modules,
+ 1. Load the host modules of the machine file (the same ones a run uses). Without modules,
     use the software of the current environment.
  2. Clone NOAA-GFDL/SHiELD_build in /tmp/$USER/FV3-<release>-public, which is deleted
     first, and check out the tag of the release.
@@ -49,18 +49,19 @@ from build_basics import require
 from pyufs_links import link_parent_dir
 from release import DEFAULT_RELEASE, VALID_RELEASES
 from utils import (
+    BUILD_CONFIG,
     BUILD_ROOT,
     REPO,
     bash,
     dump_yaml,
+    machine_config,
     module_script,
-    site_config,
     version_record,
 )
 
 COMP_MODES = ("repro", "prod", "debug")
 
-SHIELD_BUILD_URL = "https://github.com/NOAA-GFDL/SHiELD_build.git"
+CONFIG = BUILD_CONFIG["shield"]
 
 
 log = logging.getLogger(__name__)
@@ -83,42 +84,42 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--comp",
         choices=COMP_MODES,
-        default="repro",
-        help="Optimization mode (default: repro), options are prod, repro, debug",
+        default=CONFIG["comp"],
+        help=f"Optimization mode (default: {CONFIG['comp']}), options are prod, repro, debug",
     )
     parser.add_argument(
         "--bit",
         choices=("64bit", "32bit"),
-        default="32bit",
-        help="Precision of the FV3 dynamical core; physics stays 64-bit (default: 32bit)",
+        default=CONFIG["bit"],
+        help=f"Precision of the FV3 dynamical core; physics stays 64-bit (default: {CONFIG['bit']})",
     )
     parser.add_argument(
         "--pic",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=CONFIG["pic"],
         help="Enable/disable -fPIC",
     )
     parser.add_argument(
         "--clean",
         choices=("cleanall", "clean", "noclean"),
-        default="cleanall",
-        help="Clean scope (default: cleanall)",
+        default=CONFIG["clean"],
+        help=f"Clean scope (default: {CONFIG['clean']})",
     )
     parser.add_argument(
         "--avx-level",
-        default="-march=x86-64-v3",
+        default=CONFIG["avx_level"],
         help="AVX instruction level",
     )
     parser.add_argument(
         "--fflags",
-        default="",
+        default=CONFIG["fflags"],
         help="Extra Fortran flags",
     )
     parser.add_argument(
-        "--site",
+        "--machine-config",
         type=Path,
-        default=REPO / "config" / "site" / "oscar.yaml",
-        help="Site file with the modules to build with (default: config/site/oscar.yaml)",
+        default=REPO / "config" / "machines" / "oscar.yaml",
+        help="Machine file with the modules to build with (default: config/machines/oscar.yaml)",
     )
     return parser.parse_args()
 
@@ -139,7 +140,7 @@ export CC=mpicc
 export CXX=mpicxx
 export LD=mpif90
 export TEMPLATE=site/gnu.mk
-export LAUNCHER="${{LAUNCHER:-srun --mpi=pmix}}"
+export LAUNCHER="${{LAUNCHER:-{CONFIG["launcher"]}}}"
 export AVX_LEVEL={shlex.quote(avx_level)}
 
 echo -e ' '
@@ -150,7 +151,7 @@ if command -v module >/dev/null; then module list; fi
 def preflight_script(env_file: Path) -> str:
     """Shell script that sources env_file, checks the toolchain and prints its versions."""
     return f"""source {shlex.quote(str(env_file))} >/dev/null || exit 1
-for tool in gfortran gcc mpif90 mpicc nf-config nc-config cmake make git pkg-config; do
+for tool in {" ".join(CONFIG["tools"])}; do
   command -v "$tool" >/dev/null || {{ echo "MISSING $tool" >&2; missing=1; }}
 done
 pkg-config --exists yaml-0.1 || {{ echo 'MISSING libyaml' >&2; missing=1; }}
@@ -167,7 +168,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
     args = parse_args()
 
-    config = site_config(args.site)
+    config = machine_config(args.machine_config)
     modules = config["modules"] or []
 
     # The source tag of the release; it also names the temporary build tree.
@@ -188,7 +189,16 @@ def main() -> None:
     tree.mkdir(parents=True)
 
     log.info("checking out SHiELD")
-    bash(shlex.join(["git", "clone", SHIELD_BUILD_URL, str(build)]))
+    bash(
+        shlex.join(
+            [
+                "git",
+                "clone",
+                CONFIG["url"],
+                str(build),
+            ]
+        )
+    )
     git(build, "checkout", "-q", tag)
 
     # Step 3: CHECKOUT_code clones the source repositories into SHiELD_SRC.
@@ -273,8 +283,8 @@ def main() -> None:
     for line in toolchain:
         log.info(line)
     match = re.search(r"^gfortran: (\d+)", "\n".join(toolchain), re.MULTILINE)
-    if match is None or int(match.group(1)) < 10:
-        sys.exit("gfortran 10 or later is required")
+    if match is None or int(match.group(1)) < CONFIG["min_gfortran"]:
+        sys.exit(f"gfortran {CONFIG['min_gfortran']} or later is required")
     manifest.update(version_record(toolchain, modules))
 
     compile_cmd = ["./COMPILE", "shield", "nh", args.comp, args.bit, "gnu"]

@@ -18,35 +18,9 @@ import sys
 from pathlib import Path
 
 from pyufs_links import link_parent_dir
+from utils import BUILD_CONFIG
 
-# =============================
-# Configuration
-# =============================
-
-FIX_DIRS = ["orog", "am", "sfc_climo"]  # add as needed
-
-PRE_GENERATED = [
-    "C1152",
-    "C12",
-    "C128",
-    "C192",
-    "C24",
-    "C3072",
-    "C3359",
-    "C3445",
-    "C384",
-    "C48",
-    "C768",
-    "C96",
-    "grid_spec",
-]
-
-SYMLINK_TARGETS = (
-    "global_co2historicaldata",
-    "global_co2monthlycyc",
-    "global_volcanic_aerosols",
-)
-
+CONFIG = BUILD_CONFIG["fix"]
 
 # =============================
 # Utilities
@@ -57,15 +31,15 @@ log = logging.getLogger(__name__)
 
 
 def sync_fix_dirs(fix_raw: Path) -> None:
-    for d in FIX_DIRS:
+    for d in CONFIG["dirs"]:
         log.info(f"Syncing {d}")
-        source = f"s3://noaa-nws-global-pds/fix/{d}"
+        source = f"{CONFIG['url']}/{d}"
         command = ["aws", "s3", "sync", source, str(fix_raw / d), "--no-sign-request"]
         subprocess.run(command, check=True)
 
 
 def copy_latest_versions(fix_raw: Path, fix_dir: Path) -> None:
-    for d in FIX_DIRS:
+    for d in CONFIG["dirs"]:
         versions = [
             p for p in (fix_raw / d).iterdir() if p.is_dir() and p.name.isdigit()
         ]
@@ -81,18 +55,18 @@ def copy_latest_versions(fix_raw: Path, fix_dir: Path) -> None:
 
 def remove_pre_generated(fix_root: Path) -> None:
     for path in fix_root.rglob("*"):
-        if path.is_dir() and path.name in PRE_GENERATED:
+        if path.is_dir() and path.name in CONFIG["pre_generated"]:
             shutil.rmtree(path)
 
 
 def recreate_symlinks(fix_root: Path) -> None:
-    """Link the .txt files of SYMLINK_TARGETS in am/ without their global_ prefix."""
+    """Link the .txt files of symlink_targets in am/ without their global_ prefix."""
     fixed_am = fix_root / "am"
     for f in fixed_am.rglob("global_*"):
         dest = fixed_am / f.name.replace("global_", "", 1)
         if (
             not f.is_file()
-            or not f.name.startswith(SYMLINK_TARGETS)
+            or not f.name.startswith(tuple(CONFIG["symlink_targets"]))
             or (dest.is_dir() and not dest.is_symlink())
         ):
             continue
@@ -114,10 +88,7 @@ def download_cartopy_data(output_dir: Path) -> None:
         sys.executable,
         "-m",
         "cartopy.feature.download",
-        "physical",
-        "cultural",
-        "cultural-extra",
-        "gshhs",
+        *CONFIG["cartopy"],
         "--output",
         str(output_dir),
     ]

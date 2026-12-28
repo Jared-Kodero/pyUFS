@@ -1,0 +1,390 @@
+# Settings of the build scripts, one section per script. Command-line options win.
+
+build_root: /tmp # sources are built in <build_root>/$USER
+
+shield: # build_shield.py
+  url: https://github.com/NOAA-GFDL/SHiELD_build.git
+  comp: repro # prod, repro or debug
+  bit: 32bit # 32bit or 64bit dynamical core
+  pic: true
+  clean: cleanall # cleanall, clean or noclean
+  avx_level: -march=x86-64-v3
+  fflags: "" # extra Fortran flags
+  launcher: srun --mpi=pmix # the LAUNCHER environment variable wins
+  min_gfortran: 10
+  tools:
+    - gfortran
+    - gcc
+    - mpif90
+    - mpicc
+    - nf-config
+    - nc-config
+    - cmake
+    - make
+    - git
+    - pkg-config
+
+ufs_utils: # build_ufs.py
+  url: https://github.com/ufs-community/UFS_UTILS.git
+  # Newest release whose chgres_cube writes the sfc_data variables SHiELD reads (sheleg,
+  # snwdph, zorl). From 1.13.0 it writes the fractional-grid format, which SHiELD cannot read.
+  tag: ufs_utils_1_12_0
+  max_jobs: 16
+  # Loaded after the `modules` of the machine (esmf-mpi needs hpcx-mpi first).
+  build_modules:
+    - esmf-mpi
+    - jasper
+    - libpng
+    - openblas
+  tools:
+    - gfortran
+    - gcc
+    - mpif90
+    - mpicc
+    - cmake
+    - make
+    - git
+  nceplibs_url: https://github.com/NOAA-EMC/NCEPLIBS-{name}.git
+  # NCEPLIBS libraries, built in this order: git tag and extra CMake options. The tags are
+  # the versions in the ci/spack.yaml of the UFS_UTILS tag, except g2 (see below).
+  libs:
+    bacio:
+      tag: v2.4.1
+      options: null
+    sp:
+      tag: v2.5.0
+      options: null
+    ip:
+      tag: v4.4.0
+      options:
+        - -DBUILD_4=OFF
+    w3emc:
+      tag: v2.10.0
+      options:
+        - -DBUILD_WITH_BUFR=OFF
+        - -DBUILD_WITH_EXTRA_DEPS=OFF
+    nemsio:
+      tag: v2.5.4
+      options: null
+    sigio:
+      tag: v2.3.2
+      options: null
+    sfcio:
+      tag: v1.4.1
+      options: null
+    # 3.4.5 calls jpc_decode, which Jasper 3 and later no longer export.
+    g2:
+      tag: v3.4.6
+      options: null
+  # Executables that core/ calls; the build fails if any is missing.
+  executables:
+    - chgres_cube
+    - cpld_gridgen
+    - emcsfc_ice_blend
+    - emcsfc_snow2mdl
+    - global_cycle
+    - global_equiv_resol
+    - inland
+    - lakefrac
+    - make_hgrid
+    - make_solo_mosaic
+    - orog
+    - orog_gsl
+    - regional_esg_grid
+    - sfc_climo_gen
+    - shave
+
+fre_nctools: # build_fre_nctools.py
+  url: https://github.com/NOAA-GFDL/FRE-NCtools.git
+  tag: null # null: newest release
+  max_jobs: 16
+  options:
+    - --with-mpi
+    - CC=mpicc
+    - FC=mpif90
+  tools:
+    - gcc
+    - gfortran
+    - mpicc
+    - mpif90
+    - make
+    - git
+    - curl
+    - perl
+    - pkg-config
+    - autoreconf
+    - libtoolize
+    - nc-config
+    - nf-config
+    - ncgen
+    - ncdump
+  # The build fails if any is missing.
+  executables:
+    - fregrid
+    - fregrid_parallel
+    - make_coupler_mosaic
+    - make_hgrid
+    - make_solo_mosaic
+    - make_topog
+    - make_vgrid
+    - mppnccombine
+
+fix: # update_fix.py
+  url: s3://noaa-nws-global-pds/fix
+  dirs:
+    - orog
+    - am
+    - sfc_climo
+  # Pre-generated grid directories, removed after the copy.
+  pre_generated:
+    - C1152
+    - C12
+    - C128
+    - C192
+    - C24
+    - C3072
+    - C3359
+    - C3445
+    - C384
+    - C48
+    - C768
+    - C96
+    - grid_spec
+  # Files of am/ linked without their global_ prefix.
+  symlink_targets:
+    - global_co2historicaldata
+    - global_co2monthlycyc
+    - global_volcanic_aerosols
+  cartopy:
+    - physical
+    - cultural
+    - cultural-extra
+    - gshhs
+
+# Dependencies built by build_basics.py, in build order. Every entry has the same keys;
+# null means not used.
+#   tag      release to build; null: the newest
+#   url      Git repository
+#   tarball  release archive below url, used where a clone would first need autotools
+#   index    download page, for packages without a Git repository
+#   method   configure, cmake, make or esmf
+#   deps     dependencies built first
+#   tools    build tools, built only if the system lacks them
+#   cc       C compiler (cmake only)
+#   options  extra build options
+#   check    command that succeeds if the system already provides the package
+#   link     used when check is null: linker flags, any one of which must link
+dependencies:
+  flex:
+    tag: null
+    url: https://github.com/westes/flex
+    tarball: releases/download/{tag}/flex-{version}.tar.gz
+    index: null
+    method: configure
+    deps: null
+    tools: null
+    cc: null
+    options: null
+    check: type flex
+    link: null
+  bison:
+    tag: null
+    url: null
+    tarball: null
+    index: https://ftp.gnu.org/gnu/bison/
+    method: configure
+    deps: null
+    tools: null
+    cc: null
+    options: null
+    check: type bison
+    link: null
+  libyaml:
+    tag: null
+    url: https://github.com/yaml/libyaml
+    tarball: releases/download/{tag}/yaml-{version}.tar.gz
+    index: null
+    method: configure
+    deps: null
+    tools: null
+    cc: null
+    options: null
+    check: null
+    link:
+      - -lyaml
+  mpich:
+    tag: null
+    url: https://github.com/pmodels/mpich
+    tarball: releases/download/{tag}/mpich-{version}.tar.gz
+    index: null
+    method: configure
+    deps: null
+    tools: null
+    cc: null
+    options:
+      - --with-device=ch4:ofi
+      - --disable-doc
+    check: type mpicc mpif90
+    link: null
+  zlib:
+    tag: null
+    url: https://github.com/madler/zlib
+    tarball: null
+    index: null
+    method: cmake
+    deps: null
+    tools: null
+    cc: gcc
+    options: null
+    check: null
+    link:
+      - -lz
+  libpng:
+    tag: null
+    url: https://github.com/pnggroup/libpng
+    tarball: null
+    index: null
+    method: cmake
+    deps:
+      - zlib
+    tools: null
+    cc: gcc
+    options:
+      - -DPNG_TESTS=OFF
+    check: null
+    link:
+      - -lpng
+  libjpeg:
+    tag: null
+    url: https://github.com/libjpeg-turbo/libjpeg-turbo
+    tarball: null
+    index: null
+    method: cmake
+    deps: null
+    tools: null
+    cc: gcc
+    options: null
+    check: null
+    link:
+      - -ljpeg
+  jasper:
+    tag: null
+    url: https://github.com/jasper-software/jasper
+    tarball: null
+    index: null
+    method: cmake
+    deps:
+      - libjpeg
+    tools: null
+    cc: gcc
+    options:
+      - -DJAS_ENABLE_DOC=OFF
+    check: null
+    link:
+      - -ljasper
+  openblas:
+    tag: null
+    url: https://github.com/OpenMathLib/OpenBLAS
+    tarball: null
+    index: null
+    method: make
+    deps: null
+    tools: null
+    cc: null
+    options:
+      - TARGET=HASWELL
+      - USE_THREAD=0
+    check: null
+    link:
+      - -lopenblas
+      - -llapack -lblas
+  hdf5:
+    tag: null
+    url: https://github.com/HDFGroup/hdf5
+    tarball: null
+    index: null
+    method: cmake
+    deps:
+      - mpich
+      - zlib
+    tools: null
+    cc: mpicc
+    options:
+      - -DHDF5_ENABLE_PARALLEL=ON
+      - -DHDF5_ENABLE_ZLIB_SUPPORT=ON
+      - -DHDF5_BUILD_EXAMPLES=OFF
+    check: type h5pcc
+    link: null
+  netcdf-c:
+    tag: null
+    url: https://github.com/Unidata/netcdf-c
+    tarball: null
+    index: null
+    method: cmake
+    deps:
+      - hdf5
+    tools: null
+    cc: mpicc
+    options:
+      - -DNETCDF_ENABLE_DAP=OFF
+      - -DNETCDF_ENABLE_BYTERANGE=OFF
+      - -DNETCDF_ENABLE_NCZARR=OFF
+      - -DNETCDF_ENABLE_LIBXML2=OFF
+      - -DNETCDF_ENABLE_TESTS=OFF
+    # netcdf-c drops parallel I/O silently over a serial HDF5.
+    check: "[[ $(nc-config --has-parallel4) == yes ]]"
+    link: null
+  netcdf-fortran:
+    tag: null
+    url: https://github.com/Unidata/netcdf-fortran
+    tarball: null
+    index: null
+    method: cmake
+    deps:
+      - netcdf-c
+    tools: null
+    cc: mpicc
+    options:
+      - -DCMAKE_Fortran_COMPILER=mpif90
+      - -DENABLE_TESTS=OFF
+    check: type nf-config
+    link: null
+  esmf:
+    tag: null
+    url: https://github.com/esmf-org/esmf
+    tarball: null
+    index: null
+    method: esmf
+    deps:
+      - netcdf-fortran
+    tools: null
+    cc: null
+    options:
+      - ESMF_COMPILER=gfortran
+      - ESMF_COMM=mpich
+      - ESMF_NETCDF=nc-config
+      - ESMF_NFCONFIG=nf-config
+      - ESMF_PIO=internal
+    check: "[[ -f ${ESMFMKFILE:-} ]]"
+    link: null
+  nco:
+    tag: null
+    url: https://github.com/nco/nco
+    tarball: archive/refs/tags/{tag}.tar.gz
+    index: null
+    method: configure
+    deps:
+      - netcdf-c
+    tools:
+      - flex
+      - bison
+    cc: null
+    options:
+      - --disable-shared
+      - --disable-ncap2
+      - --disable-udunits # --disable-udunits2 is overridden by configure
+      - --disable-gsl
+      - --disable-doc
+      - LIBS=-lm # not linked into the static libnco otherwise
+    check: type ncks ncrcat ncatted
+    link: null

@@ -7,7 +7,7 @@
 #
 
 # SBATCH OPTIONS
-include: $PYUFS_DIR/config/site/oscar.yaml
+include: $PYUFS_DIR/config/machines/oscar.yaml
 constraint_node: null
 exclusive_node: false
 walltime: 2
@@ -33,5 +33,3 @@ dt_atmos: 150
 dt_cpld: 150
 k_split: [2]
 n_split: [6]
-
-plugins_config: plugins_exp.yaml

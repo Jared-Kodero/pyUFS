@@ -1,5 +1,5 @@
 # Stretched global C96 refined over central North America.
-include: $PYUFS_DIR/config/site/oscar.yaml # or your site file
+include: $PYUFS_DIR/config/machines/oscar.yaml # or your site file
 archive_subdir: examples
 case_description: Stretched C96 over central North America
 shield_release: "202411" # "202411" (default) or "202604"; must match shield_exe

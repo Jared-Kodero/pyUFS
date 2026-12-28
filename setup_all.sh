@@ -2,12 +2,12 @@
 
 # setup_all.sh - one-time native setup of this pyUFS checkout, run from its root.
 #
-#   ./setup_all.sh [--site PATH] --all | [--skip-env] [--skip-shield] [--skip-ufs] [--skip-fre] [--skip-fix]
+#   ./setup_all.sh [--machine-config PATH] --all | [--skip-env] [--skip-shield] [--skip-ufs] [--skip-fre] [--skip-fix]
 #                          [--release RELEASE [RELEASE ...]] [-j JOBS]
 #
 # At least one argument is required; with none the script aborts. --all runs every step,
 # and the --skip-* options leave individual steps out.
-# --site PATH is the site file with the modules (default: config/site/oscar.yaml). Without
+# --machine-config PATH is the machine file with the modules (default: config/machines/oscar.yaml). Without
 # modules in it, install the libraries first, e.g. with build/build_basics.py.
 #
 # 1. Conda env: creates <parent of pyUFS>/envs/pyufs from build/env.yaml, linked as
@@ -36,8 +36,8 @@ MINICONDA_DIR="$HOME/miniconda3"
 TMP_DIR="${TMP_DIR:-${TMPDIR:-/tmp}}"
 
 usage() {
-    echo "Usage: $0 [--site PATH] --all | [--skip-env] [--skip-shield] [--skip-ufs] [--skip-fre] [--skip-fix] [--release RELEASE [RELEASE ...]] [-j JOBS]" >&2
-    echo "  --site      site file with the modules (default: config/site/oscar.yaml)" >&2
+    echo "Usage: $0 [--machine-config PATH] --all | [--skip-env] [--skip-shield] [--skip-ufs] [--skip-fre] [--skip-fix] [--release RELEASE [RELEASE ...]] [-j JOBS]" >&2
+    echo "  --machine-config  machine file with the modules (default: config/machines/oscar.yaml)" >&2
     echo "  --all       run every step (env, SHiELD, UFS_UTILS, FRE-NCtools, fix data); combine with --skip-* to leave steps out" >&2
     echo "  --release   one or more SHiELD releases to build, e.g. --release 202411 202604" >&2
 }
@@ -49,12 +49,12 @@ if (( $# == 0 )); then
 fi
 
 fail_arg() { echo "SETUP_ALL - ERROR - $1 needs a value" >&2; usage; exit 1; }
-DO_ENV=1 DO_SHIELD=1 DO_UFS=1 DO_FRE=1 DO_FIX=1 SITE="$PYUFS_DIR/config/site/oscar.yaml"
+DO_ENV=1 DO_SHIELD=1 DO_UFS=1 DO_FRE=1 DO_FIX=1 MACHINE_CONFIG="$PYUFS_DIR/config/machines/oscar.yaml"
 RELEASES=() UFS_ARGS=()
 while (( $# )); do
     case "$1" in
         --all) ;;
-        --site) (( $# >= 2 )) || fail_arg "$1"; SITE="$2"; shift ;;
+        --machine-config) (( $# >= 2 )) || fail_arg "$1"; MACHINE_CONFIG="$2"; shift ;;
         --skip-env) DO_ENV=0 ;;
         --skip-shield) DO_SHIELD=0 ;;
         --skip-ufs) DO_UFS=0 ;;
@@ -126,18 +126,18 @@ if (( DO_SHIELD )); then
     for release in "${RELEASES[@]}"; do
         log "INFO - building SHiELD ${release:-(default release)}"
         purge_modules
-        "$PYTHON" "$PYUFS_DIR/build/build_shield.py" --site "$SITE" ${release:+--release "$release"}
+        "$PYTHON" "$PYUFS_DIR/build/build_shield.py" --machine-config "$MACHINE_CONFIG" ${release:+--release "$release"}
     done
 fi
 # Step 3: UFS_UTILS (chgres_cube, orog, make_hgrid, ...) for native preprocessing.
 if (( DO_UFS )); then
     log "INFO - building UFS_UTILS"
-    "$PYTHON" "$PYUFS_DIR/build/build_ufs.py" --site "$SITE" ${UFS_ARGS[@]+"${UFS_ARGS[@]}"}
+    "$PYTHON" "$PYUFS_DIR/build/build_ufs.py" --machine-config "$MACHINE_CONFIG" ${UFS_ARGS[@]+"${UFS_ARGS[@]}"}
 fi
 # Step 4: FRE-NCtools (fregrid, make_hgrid, ...) for interactive use.
 if (( DO_FRE )); then
     log "INFO - building FRE-NCtools"
-    "$PYTHON" "$PYUFS_DIR/build/build_fre_nctools.py" --site "$SITE" ${UFS_ARGS[@]+"${UFS_ARGS[@]}"}
+    "$PYTHON" "$PYUFS_DIR/build/build_fre_nctools.py" --machine-config "$MACHINE_CONFIG" ${UFS_ARGS[@]+"${UFS_ARGS[@]}"}
 fi
 # Step 5: static fix data (orography, climatologies) used by the preprocessing.
 if (( DO_FIX )); then

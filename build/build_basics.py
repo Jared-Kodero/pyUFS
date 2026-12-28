@@ -3,11 +3,11 @@
 
     python build/build_basics.py all
     python build/build_basics.py hdf5 netcdf-c netcdf-fortran -j 16
-    python build/build_basics.py nco --site config/site/oscar.yaml
+    python build/build_basics.py nco --machine-config config/machines/oscar.yaml
 
-Each package is built from its newest release, and packages it depends on are built too if
+Each package is built from its newest release unless build.yaml pins one, and packages it depends on are built too if
 bin/deps lacks them. bin/deps/libs.yaml records the versions and paths, and bin/deps/env.sh
-is sourced by the builds and jobs of sites without modules. With a --site that has modules,
+is sourced by the builds and jobs of machines without modules. With a --machine-config that has modules,
 only the named packages are built, against those modules.
 
 The system must provide gcc, g++, gfortran, CMake (3.26 or later), make, m4, perl,
@@ -29,17 +29,17 @@ from pathlib import Path
 
 from pyufs_links import link_parent_dir
 from utils import (
+    BUILD_CONFIG,
     BUILD_ROOT,
     REPO,
     bash,
     dump_yaml,
     latest,
     load_config,
+    machine_config,
     module_script,
-    site_config,
 )
 
-GITHUB = "https://github.com"
 PREFIX = REPO / "bin" / "deps"
 TREE = BUILD_ROOT / "basics"
 RECORD = PREFIX / "libs.yaml"
@@ -47,119 +47,15 @@ RECORD = PREFIX / "libs.yaml"
 # Succeeds if a C program links with the libraries.
 LINKS = "echo 'int main(void) {{ return 0; }}' | gcc -xc - -o /dev/null {}"
 
-# In build order. `check` tells whether the environment already provides the package;
-# `tarball` is used where a clone would first need autotools.
-PACKAGES: dict[str, dict] = {
-    # Build tools of NCO, built only if the system lacks them.
-    "flex": {
-        "repo": "westes/flex",
-        "tarball": "releases/download/{tag}/flex-{version}.tar.gz",
-        "check": "type flex",
-    },
-    "bison": {"index": "https://ftp.gnu.org/gnu/bison/", "check": "type bison"},
-    "libyaml": {
-        "repo": "yaml/libyaml",
-        "tarball": "releases/download/{tag}/yaml-{version}.tar.gz",
-        "check": LINKS.format("-lyaml"),
-    },
-    "mpich": {
-        "repo": "pmodels/mpich",
-        "tarball": "releases/download/{tag}/mpich-{version}.tar.gz",
-        "options": ["--with-device=ch4:ofi", "--disable-doc"],
-        "check": "type mpicc mpif90",
-    },
-    "zlib": {"repo": "madler/zlib", "method": "cmake", "check": LINKS.format("-lz")},
-    "libpng": {
-        "repo": "pnggroup/libpng",
-        "method": "cmake",
-        "deps": ["zlib"],
-        "options": ["-DPNG_TESTS=OFF"],
-        "check": LINKS.format("-lpng"),
-    },
-    "libjpeg": {
-        "repo": "libjpeg-turbo/libjpeg-turbo",
-        "method": "cmake",
-        "check": LINKS.format("-ljpeg"),
-    },
-    "jasper": {
-        "repo": "jasper-software/jasper",
-        "method": "cmake",
-        "deps": ["libjpeg"],
-        "options": ["-DJAS_ENABLE_DOC=OFF"],
-        "check": LINKS.format("-ljasper"),
-    },
-    "openblas": {
-        "repo": "OpenMathLib/OpenBLAS",
-        "method": "make",
-        "options": ["TARGET=HASWELL", "USE_THREAD=0"],
-        "check": f"{LINKS.format('-lopenblas')} || {LINKS.format('-llapack -lblas')}",
-    },
-    "hdf5": {
-        "repo": "HDFGroup/hdf5",
-        "method": "cmake",
-        "deps": ["mpich", "zlib"],
-        "cc": "mpicc",
-        "options": [
-            "-DHDF5_ENABLE_PARALLEL=ON",
-            "-DHDF5_ENABLE_ZLIB_SUPPORT=ON",
-            "-DHDF5_BUILD_EXAMPLES=OFF",
-        ],
-        "check": "type h5pcc",
-    },
-    "netcdf-c": {
-        "repo": "Unidata/netcdf-c",
-        "method": "cmake",
-        "deps": ["hdf5"],
-        "cc": "mpicc",
-        "options": [
-            "-DNETCDF_ENABLE_DAP=OFF",
-            "-DNETCDF_ENABLE_BYTERANGE=OFF",
-            "-DNETCDF_ENABLE_NCZARR=OFF",
-            "-DNETCDF_ENABLE_LIBXML2=OFF",
-            "-DNETCDF_ENABLE_TESTS=OFF",
-        ],
-        # netcdf-c drops parallel I/O silently over a serial HDF5.
-        "check": "[[ $(nc-config --has-parallel4) == yes ]]",
-    },
-    "netcdf-fortran": {
-        "repo": "Unidata/netcdf-fortran",
-        "method": "cmake",
-        "deps": ["netcdf-c"],
-        "cc": "mpicc",
-        "options": ["-DCMAKE_Fortran_COMPILER=mpif90", "-DENABLE_TESTS=OFF"],
-        "check": "type nf-config",
-    },
-    "esmf": {
-        "repo": "esmf-org/esmf",
-        "method": "esmf",
-        "deps": ["netcdf-fortran"],
-        "options": [
-            "ESMF_COMPILER=gfortran",
-            "ESMF_COMM=mpich",
-            "ESMF_NETCDF=nc-config",
-            "ESMF_NFCONFIG=nf-config",
-            "ESMF_PIO=internal",
-        ],
-        "check": "[[ -f ${ESMFMKFILE:-} ]]",
-    },
-    "nco": {
-        "repo": "nco/nco",
-        "tarball": "archive/refs/tags/{tag}.tar.gz",
-        "deps": ["netcdf-c"],
-        "tools": ["flex", "bison"],
-        "options": [
-            "--disable-shared",
-            "--disable-ncap2",
-            "--disable-udunits",  # --disable-udunits2 is overridden by configure
-            "--disable-gsl",
-            "--disable-doc",
-            "LIBS=-lm",  # not linked into the static libnco otherwise
-        ],
-        "check": "type ncks ncrcat ncatted",
-    },
-}
+PACKAGES: dict[str, dict] = BUILD_CONFIG["dependencies"]
 
 log = logging.getLogger(__name__)
+
+
+def check(name: str) -> str:
+    """Shell command that succeeds if the environment provides the package."""
+    pkg = PACKAGES[name]
+    return pkg["check"] or " || ".join(LINKS.format(lib) for lib in pkg["link"])
 
 
 def require(env: str, modules: list[str], names: list[str]) -> None:
@@ -171,14 +67,14 @@ def require(env: str, modules: list[str], names: list[str]) -> None:
         name
         for name in names
         if subprocess.run(
-            ["bash", "-c", env + PACKAGES[name]["check"]],
+            ["bash", "-c", env + check(name)],
             capture_output=True,
             check=False,
         ).returncode
     ]
     if missing:
-        site = " --site <your site file>" if modules else ""
-        command = f"python build/build_basics.py {' '.join(missing)}{site}"
+        machine = " --machine-config <your machine file>" if modules else ""
+        command = f"python build/build_basics.py {' '.join(missing)}{machine}"
         sys.exit(f"missing: {', '.join(missing)}\nload a module, or run: {command}")
 
 
@@ -206,14 +102,14 @@ def env_script(record: dict) -> str:
 
 
 def configure(pkg: dict, src: Path, env: str, jobs: int) -> None:
-    options = shlex.join(pkg.get("options", []))
+    options = shlex.join(pkg["options"] or [])
     bash(f"{env}./configure --prefix={PREFIX} {options} && make -j {jobs} install", src)
 
 
 def cmake(pkg: dict, src: Path, env: str, jobs: int) -> None:
     command = [
         "cmake", "-S", ".", "-B", f"{src}-build",
-        f"-DCMAKE_C_COMPILER={pkg.get('cc', 'gcc')}",
+        f"-DCMAKE_C_COMPILER={pkg['cc']}",
         "-DCMAKE_BUILD_TYPE=Release",
         "-DBUILD_SHARED_LIBS=ON",
         "-DBUILD_TESTING=OFF",
@@ -221,7 +117,7 @@ def cmake(pkg: dict, src: Path, env: str, jobs: int) -> None:
         f"-DCMAKE_INSTALL_PREFIX={PREFIX}",
         f"-DCMAKE_PREFIX_PATH={PREFIX}",
         f"-DCMAKE_INSTALL_RPATH={PREFIX}/lib",
-        *pkg.get("options", []),
+        *(pkg["options"] or []),
     ]  # fmt: skip
     build = f"cmake --build {src}-build -j {jobs} && cmake --install {src}-build"
     shutil.rmtree(f"{src}-build", ignore_errors=True)
@@ -230,7 +126,7 @@ def cmake(pkg: dict, src: Path, env: str, jobs: int) -> None:
 
 
 def make(pkg: dict, src: Path, env: str, jobs: int) -> None:
-    command = f"make {shlex.join(pkg.get('options', []))}"
+    command = f"make {shlex.join(pkg['options'] or [])}"
     bash(f"{env}{command} -j {jobs} && {command} PREFIX={PREFIX} install", src)
 
 
@@ -254,8 +150,8 @@ METHODS = {"configure": configure, "cmake": cmake, "make": make, "esmf": esmf}
 def newest(name: str) -> str:
     """Newest release of a package: a GitHub tag, or a version of its download page."""
     pkg = PACKAGES[name]
-    if "index" not in pkg:
-        return latest(f"{GITHUB}/{pkg['repo']}")
+    if not pkg["index"]:
+        return latest(pkg["url"])
     page = bash(f"curl -fsSL {pkg['index']}", capture=True)
     versions = re.findall(rf'href="{name}-(\d+(?:\.\d+)+)\.tar\.gz"', page)
     return max(versions, key=lambda v: [int(n) for n in v.split(".")])
@@ -264,20 +160,20 @@ def newest(name: str) -> str:
 def install(name: str, tag: str, env: str, jobs: int) -> str:
     """Fetch the release `tag` of a package and build it; returns the source URL."""
     pkg = PACKAGES[name]
-    if "index" in pkg:
+    if pkg["index"]:
         url = f"{pkg['index']}{name}-{tag}.tar.gz"
     else:
-        url = f"{GITHUB}/{pkg['repo']}"
-    if "tarball" in pkg:
+        url = pkg["url"]
+    if pkg["tarball"]:
         url += "/" + pkg["tarball"].format(tag=tag, version=tag.removeprefix("v"))
     src = TREE / name
     shutil.rmtree(src, ignore_errors=True)
-    if "tarball" in pkg or "index" in pkg:
+    if pkg["tarball"] or pkg["index"]:
         src.mkdir(parents=True)
         bash(f"curl -fsSL {url} | tar -xz --strip-components=1", src)
     else:
         bash(f"git clone -q --depth 1 --branch {tag} {url} {src}")
-    METHODS[pkg.get("method", "configure")](pkg, src, env, jobs)
+    METHODS[pkg["method"]](pkg, src, env, jobs)
     shutil.rmtree(src)
     return url
 
@@ -293,10 +189,16 @@ def main() -> None:
         default=len(os.sched_getaffinity(0)),
         help="Parallel build jobs (default: the available cores)",
     )
-    parser.add_argument("--site", type=Path, help="Site file, to build against modules")
+    parser.add_argument(
+        "--machine-config", type=Path, help="Machine file, to build against modules"
+    )
     args = parser.parse_args()
 
-    modules = (site_config(args.site)["modules"] or []) if args.site else []
+    modules = (
+        (machine_config(args.machine_config)["modules"] or [])
+        if args.machine_config
+        else []
+    )
     requested = set(args.packages)
     if "all" in requested:
         requested = set(PACKAGES) - {"flex", "bison"}
@@ -304,10 +206,10 @@ def main() -> None:
     if not modules:
         for name in reversed(PACKAGES):
             if name in wanted:
-                wanted.update(PACKAGES[name].get("deps", []))
+                wanted.update(PACKAGES[name]["deps"] or [])
 
     for name in list(wanted):
-        tools = PACKAGES[name].get("tools", [])
+        tools = PACKAGES[name]["tools"] or []
         wanted.update(tool for tool in tools if not shutil.which(tool))
 
     link_parent_dir("bin", create=True)
@@ -316,11 +218,11 @@ def main() -> None:
     rebuilt = set()
     for name, pkg in PACKAGES.items():
         # An installed package is rebuilt when one that it depends on was.
-        stale = name in record and bool(rebuilt & set(pkg.get("deps", [])))
+        stale = name in record and bool(rebuilt & set(pkg["deps"] or []))
         new = name in wanted and name not in record
         if not (stale or new or name in requested):
             continue
-        tag = newest(name)
+        tag = pkg["tag"] or newest(name)
         if not stale and record.get(name, {}).get("tag") == tag:
             log.info("%s %s is installed", name, tag)
             continue

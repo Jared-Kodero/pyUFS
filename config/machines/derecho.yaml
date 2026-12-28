@@ -1,0 +1,13 @@
+# Machine settings for Derecho (NSF NCAR), to include from a case:
+#   include: $PYUFS_DIR/config/machines/derecho.yaml
+# Keys set in the case's run_config.yaml win over these. Set account to your project code.
+scheduler: pbs
+fix_src: $PYUFS_DIR/fix
+case_root: /glade/derecho/scratch/$USER/gfdl_shield
+archive_root: /glade/work/$USER/gfdl_shield/archive
+ufs_bin_dir: $PYUFS_DIR/bin/preprocessing
+modules: [gcc, ncarcompilers, cray-mpich, hdf5-mpi, netcdf-mpi]
+shield_exe: $PYUFS_DIR/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
+partition: main # PBS queue
+account: PROJECT_CODE # project charged by qsub -A
+walltime: 12 # hours, the limit of the main queue

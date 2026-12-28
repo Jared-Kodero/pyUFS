@@ -1,0 +1,17 @@
+# Machine settings for a machine without environment modules (workstation, cloud node), to
+# include from a case:
+#   include: $PYUFS_DIR/config/machines/generic.yaml
+# Keys set in the case's run_config.yaml win over these. A blank key takes the default of
+# config/run_config.yaml.
+# Build with: ./setup_all.sh --machine-config config/machines/generic.yaml --all
+scheduler: none # slurm, pbs or none (runs on this machine)
+fix_src: $PYUFS_DIR/fix
+case_root: $HOME/gfdl_shield/cases
+archive_root: $HOME/gfdl_shield/archive
+ufs_bin_dir: $PYUFS_DIR/bin/preprocessing
+modules: null # none: libraries of the environment or of build/build_basics.py
+shield_exe: $PYUFS_DIR/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
+partition:
+account:
+walltime:
+mpi_launcher:

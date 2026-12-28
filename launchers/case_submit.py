@@ -280,12 +280,12 @@ def get_config():
     ntasks_per_node = n_tasks // n_nodes
     ntasks_total = ntasks_per_node * n_nodes
 
-    # Site keys are null in the default file: a case sets them or includes a site file
-    # (config/site/). Without them a path would resolve to the current directory.
+    # Machine keys are null in the default file: a case sets them or includes a machine file
+    # (config/machines/). Without them a path would resolve to the current directory.
     required = ["fix_src", "case_root"] + ["archive_root"] * bool(cfg["archive_data"])
     if missing := [key for key in required if not cfg[key]]:
         logger.error(
-            "%s not set: include a site file (include: $PYUFS_DIR/config/site/oscar.yaml) "
+            "%s not set: include a machine file (include: $PYUFS_DIR/config/machines/oscar.yaml) "
             "or set it in run_config.yaml",
             ", ".join(missing),
         )

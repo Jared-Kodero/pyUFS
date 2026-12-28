@@ -1,5 +1,5 @@
-# Site settings for Oscar (Brown University), to include from a case:
-#   include: /oscar/data/deeps/shared/gfdl_shield/pyUFS/config/site/oscar.yaml
+# Machine settings for Oscar (Brown University), to include from a case:
+#   include: /oscar/data/deeps/shared/gfdl_shield/pyUFS/config/machines/oscar.yaml
 # Keys set in the case's run_config.yaml win over these. Oscar needs no account.
 scheduler: slurm
 fix_src: /oscar/data/deeps/shared/gfdl_shield/pyUFS/fix
