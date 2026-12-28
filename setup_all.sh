@@ -2,25 +2,28 @@
 
 # setup_all.sh - one-time native setup of this pyUFS checkout, run from its root.
 #
-#   ./setup_all.sh --all | [--skip-env] [--skip-shield] [--skip-ufs] [--skip-fix]
+#   ./setup_all.sh [--site PATH] --all | [--skip-env] [--skip-shield] [--skip-ufs] [--skip-fre] [--skip-fix]
 #                          [--release RELEASE [RELEASE ...]] [-j JOBS]
 #
 # At least one argument is required; with none the script aborts. --all runs every step,
 # and the --skip-* options leave individual steps out.
+# --site PATH is the site file with the modules (default: config/site/oscar.yaml). Without
+# modules in it, install the libraries first, e.g. with build/build_basics.py.
 #
-# 1. Conda env: creates <parent of pyUFS>/envs/pyufs from tools/build/env.yaml, linked as
+# 1. Conda env: creates <parent of pyUFS>/envs/pyufs from build/env.yaml, linked as
 #    pyUFS/envs. Miniconda is installed under $HOME/miniconda3 when neither mamba
 #    nor conda is found.
-# 2. SHiELD: tools/build/build_shield.py, installed in <parent>/bin (pyUFS/bin) as
+# 2. SHiELD: build/build_shield.py, installed in <parent>/bin (pyUFS/bin) as
 #    <release>.fv3.public_SHiELD_nh.repro.32bit.gnu.x with a .manifest.yaml beside it.
 #    --release takes one or more releases (--release 202411 202604); SHiELD is built once
 #    per release, in the order given. Without --release the build script default is used.
-# 3. UFS_UTILS: tools/build/build_ufs.py, installed in <parent>/bin/preprocessing with manifest.yaml.
-# 4. Fix data: tools/build/update_fix.py, written to <parent>/fix (pyUFS/fix).
+# 3. UFS_UTILS: build/build_ufs.py, installed in <parent>/bin/preprocessing with manifest.yaml.
+# 4. FRE-NCtools: build/build_fre_nctools.py, installed in <parent>/bin/fre_nctools.
+# 5. Fix data: build/update_fix.py, written to <parent>/fix (pyUFS/fix).
 #
 # Afterwards set shield_exe (with the matching shield_release) and ufs_bin_dir in
 # run_config.yaml; the build scripts print the paths. The conda env runs the Python
-# stages in native and container mode. Every step is safe to rerun.
+# stages. Every step is safe to rerun.
 #
 # The builds are heavy: run this script in an interactive session (interact) on a compute node.
 set -euo pipefail
@@ -33,8 +36,9 @@ MINICONDA_DIR="$HOME/miniconda3"
 TMP_DIR="${TMP_DIR:-${TMPDIR:-/tmp}}"
 
 usage() {
-    echo "Usage: $0 --all | [--skip-env] [--skip-shield] [--skip-ufs] [--skip-fix] [--release RELEASE [RELEASE ...]] [-j JOBS]" >&2
-    echo "  --all       run every step (env, SHiELD, UFS_UTILS, fix data); combine with --skip-* to leave steps out" >&2
+    echo "Usage: $0 [--site PATH] --all | [--skip-env] [--skip-shield] [--skip-ufs] [--skip-fre] [--skip-fix] [--release RELEASE [RELEASE ...]] [-j JOBS]" >&2
+    echo "  --site      site file with the modules (default: config/site/oscar.yaml)" >&2
+    echo "  --all       run every step (env, SHiELD, UFS_UTILS, FRE-NCtools, fix data); combine with --skip-* to leave steps out" >&2
     echo "  --release   one or more SHiELD releases to build, e.g. --release 202411 202604" >&2
 }
 
@@ -45,14 +49,16 @@ if (( $# == 0 )); then
 fi
 
 fail_arg() { echo "SETUP_ALL - ERROR - $1 needs a value" >&2; usage; exit 1; }
-DO_ENV=1 DO_SHIELD=1 DO_UFS=1 DO_FIX=1
+DO_ENV=1 DO_SHIELD=1 DO_UFS=1 DO_FRE=1 DO_FIX=1 SITE="$PYUFS_DIR/config/site/oscar.yaml"
 RELEASES=() UFS_ARGS=()
 while (( $# )); do
     case "$1" in
         --all) ;;
+        --site) (( $# >= 2 )) || fail_arg "$1"; SITE="$2"; shift ;;
         --skip-env) DO_ENV=0 ;;
         --skip-shield) DO_SHIELD=0 ;;
         --skip-ufs) DO_UFS=0 ;;
+        --skip-fre) DO_FRE=0 ;;
         --skip-fix) DO_FIX=0 ;;
         --release)
             # Stores every following value up to the next option: --release 202411 202604
@@ -94,45 +100,50 @@ if (( DO_ENV )); then
         CONDA_BIN="$MINICONDA_DIR/bin/conda"
     fi
 
-    # Create the environment, or bring an existing one in line with tools/build/env.yaml.
+    # Create the environment, or bring an existing one in line with build/env.yaml.
     mkdir -p "$ENV_DIR"
     if [ -x "$ENV_PREFIX/bin/python" ]; then
-        "$CONDA_BIN" env update --prefix "$ENV_PREFIX" --file "$PYUFS_DIR/tools/build/env.yaml" --prune --yes
+        "$CONDA_BIN" env update --prefix "$ENV_PREFIX" --file "$PYUFS_DIR/build/env.yaml" --prune --yes
     else
-        "$CONDA_BIN" env create --prefix "$ENV_PREFIX" --file "$PYUFS_DIR/tools/build/env.yaml" --yes
+        "$CONDA_BIN" env create --prefix "$ENV_PREFIX" --file "$PYUFS_DIR/build/env.yaml" --yes
     fi
     [ -x "$ENV_PREFIX/bin/python" ] || fail "$ENV_PREFIX/bin/python missing after the env build"
     # Fail now, not in a later job, if the environment is broken.
     "$ENV_PREFIX/bin/python" -c "import dask.array, f90nml, xarray, xesmf, cfgrib, cartopy, yaml" \
         || fail "the conda env does not import its core packages; rebuild it: rm -rf $ENV_PREFIX and rerun"
-    "$ENV_PREFIX/bin/python" "$PYUFS_DIR/tools/build/pyufs_links.py"
+    "$ENV_PREFIX/bin/python" "$PYUFS_DIR/build/pyufs_links.py"
 fi
 
 # The build scripts below run with the Python of this environment.
 [ -x "$ENV_PREFIX/bin/python" ] || fail "conda env not found: $ENV_PREFIX (run without --skip-env)"
-export PATH="$ENV_PREFIX/bin:$PATH"
-export CONDA_PREFIX="$ENV_PREFIX"
+PYTHON="$ENV_PREFIX/bin/python"
+# The env is not put on PATH: source builds must not pick up its libraries.
 
-# Step 2: build SHiELD (the longest step; tools/build/build_shield.py describes each stage).
+# Step 2: build SHiELD (the longest step; build/build_shield.py describes each stage).
 # One build per release, sequentially; a failing build aborts the script (set -e).
 if (( DO_SHIELD )); then
     (( ${#RELEASES[@]} )) || RELEASES=("")   # no --release: one build with the script default
     for release in "${RELEASES[@]}"; do
         log "INFO - building SHiELD ${release:-(default release)}"
         purge_modules
-        python "$PYUFS_DIR/tools/build/build_shield.py" ${release:+--release "$release"}
+        "$PYTHON" "$PYUFS_DIR/build/build_shield.py" --site "$SITE" ${release:+--release "$release"}
     done
 fi
 # Step 3: UFS_UTILS (chgres_cube, orog, make_hgrid, ...) for native preprocessing.
 if (( DO_UFS )); then
     log "INFO - building UFS_UTILS"
-    python "$PYUFS_DIR/tools/build/build_ufs.py" ${UFS_ARGS[@]+"${UFS_ARGS[@]}"}
+    "$PYTHON" "$PYUFS_DIR/build/build_ufs.py" --site "$SITE" ${UFS_ARGS[@]+"${UFS_ARGS[@]}"}
 fi
-# Step 4: static fix data (orography, climatologies) used by the preprocessing.
+# Step 4: FRE-NCtools (fregrid, make_hgrid, ...) for interactive use.
+if (( DO_FRE )); then
+    log "INFO - building FRE-NCtools"
+    "$PYTHON" "$PYUFS_DIR/build/build_fre_nctools.py" --site "$SITE" ${UFS_ARGS[@]+"${UFS_ARGS[@]}"}
+fi
+# Step 5: static fix data (orography, climatologies) used by the preprocessing.
 if (( DO_FIX )); then
     purge_modules
     log "INFO - updating the fix data"
-    python "$PYUFS_DIR/tools/build/update_fix.py"
+    PATH="$ENV_PREFIX/bin:$PATH" "$PYTHON" "$PYUFS_DIR/build/update_fix.py"
 fi
 
 log "INFO - done; set shield_exe (with its shield_release) and ufs_bin_dir in run_config.yaml to the paths printed above"
