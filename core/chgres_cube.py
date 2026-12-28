@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
@@ -351,11 +350,7 @@ def run_chgres_cube() -> None:
 
     specs = build_run_specs()
 
-    if state.preprocess_use_container:
-        cpus = len(os.sched_getaffinity(0))
-    else:
-        cpus = state.n_cpus
-    n_cpus = min(60, (cpus // 6) * 6)
+    n_cpus = min(60, (state.n_cpus // 6) * 6)
 
     log.info("Running chgres_cube to generate initial conditions")
 

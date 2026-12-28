@@ -151,8 +151,7 @@ A plugin imports from `core/` only the library modules `fv3_utils`, `grib_io` an
 Everything else a plugin produces is a file: staged inputs, boundary files, perturbed
 soil state. Restart segments of running cases read these files by name, so keep their
 names and paths. Log with `logging.getLogger("PLUGINS")`. A plugin's packages must be
-in `envs/pyufs` (`tools/build/env.yaml`), which runs the Python stages in native and
-container mode.
+in `envs/pyufs` (`build/env.yaml`), which runs the Python stages.
 
 ## Adding a plugin
 
@@ -179,8 +178,7 @@ my_plugin: {value: 2.0}
 `main` returns namelist changes, or `None` when the plugin only edits files. A namelist
 change stays in force for later segments. The name must differ from the built-in
 plugins, the modules of `core/` and installed Python packages. Each segment imports the
-file again, so do not edit it during a run. It is not archived with the case. In
-container mode the submit directory must be in `container_bindpath`.
+file again, so do not edit it during a run. It is not archived with the case.
 
 A new built-in plugin goes in this folder with its YAML and is added to `BUILTIN` and
 `main` of `plugin_driver.py`.

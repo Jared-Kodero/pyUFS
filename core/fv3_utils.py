@@ -66,8 +66,7 @@ def handle_errors(exc_type: type, value: BaseException, tb: TracebackType) -> No
 
 def find_tool(name: str) -> str:
     """An external program: on PATH, in the bin directory of the running
-    Python environment (envs/pyufs, which a container run does not put on
-    PATH), or linked at /."""
+    Python environment (envs/pyufs), or linked at /."""
     found = shutil.which(name)
     if found:
         return found
@@ -146,7 +145,7 @@ def run_cmd(
 
 
 def ufs_utils_version(ufs_bin_dir: object) -> str:
-    """UFS_UTILS release recorded by tools/build/build_ufs.py in <ufs_bin_dir>/manifest.yaml."""
+    """UFS_UTILS release recorded by build/build_ufs.py in <ufs_bin_dir>/manifest.yaml."""
     manifest = Path(os.path.expandvars(str(ufs_bin_dir or ""))) / "manifest.yaml"
     try:
         release = open_yaml(manifest).get("ufs_utils")

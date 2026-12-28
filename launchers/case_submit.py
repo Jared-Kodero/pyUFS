@@ -63,24 +63,16 @@ Case identity and control
     CASE_OUTPUT, CASE_LOG_FILE            ``logfile`` base name; per-job log path
     CASE_DATA_SYMLINK        ``run`` (single case) or ``memNN`` (ensemble) link
                              created in the case directory
-Native or container
-    CASE_PREPROCESS_USE_CONTAINER   1 when ``preprocess_use_container`` is true
-                                    (UFS_UTILS and regridding run from ``preprocess_image``)
-    CASE_MODULES             ``modules`` joined by spaces, loaded by launchers/stage.sh when
-                             CASE_PREPROCESS_USE_CONTAINER is 0
-    PYUFS_PYTHON             python of pyUFS/envs/pyufs, with the env path resolved;
-                             launchers/stage.sh runs it, in container mode inside
-                             preprocess_image
+Software
+    CASE_MODULES             ``modules`` joined by spaces, loaded by launchers/stage.sh
+    PYUFS_PYTHON             python of pyUFS/envs/pyufs, with the env path resolved
 Paths
-    PYUFS_DIR, CASE_ROOT_DIR, ARCHIVE_ROOT_DIR,
-    PREPROCESS_SIF, CONTAINERS_DIR,
-    CONTAINER_BINDPATH (base64 encoded, see ``get_paths``)
+    PYUFS_DIR, CASE_ROOT_DIR, ARCHIVE_ROOT_DIR
 
 The scheduler discards its own job output (``--output=/dev/null`` for Slurm): the job
 writes its own log (CASE_LOG_FILE).
 """
 
-import base64
 import logging
 import os
 import subprocess
@@ -161,10 +153,7 @@ def get_paths(cfg: dict):
     configuration: a missing or null path takes the value from the default
     file here. Environment variables ($USER, $HOME, ...) are expanded.
 
-    ``container_bindpath`` may be a list or a comma-separated string. It is
-    expanded entry by entry and base64 encoded, because the value is passed to
-    sbatch through ``--export`` where a comma would split it; case_run.sh
-    decodes it. ``case_root`` and ``archive_root`` are created when absent.
+    ``case_root`` and ``archive_root`` are created when absent.
     """
 
     paths = {}
@@ -173,10 +162,7 @@ def get_paths(cfg: dict):
 
     path_mapping = {
         "CASE_ROOT_DIR": "case_root",
-        "PREPROCESS_SIF": "preprocess_image",
-        "CONTAINERS_DIR": "containers_root",
         "ARCHIVE_ROOT_DIR": "archive_root",
-        "CONTAINER_BINDPATH": "container_bindpath",
     }
 
     for k, v in path_mapping.items():
@@ -184,14 +170,7 @@ def get_paths(cfg: dict):
         if value is None:  # unset or null in the case file
             value = DEFAULT_CFG[v] or ""
 
-        if v == "container_bindpath":
-            # A list or a comma-separated string; variables are expanded in
-            # each entry. case_run.sh decodes the base64 form, which keeps the
-            # commas out of the sbatch --export list.
-            entries = value if isinstance(value, list) else str(value).split(",")
-            value = ",".join(os.path.expandvars(str(e).strip()) for e in entries)
-            value = base64.b64encode(value.encode("utf-8")).decode("utf-8")
-        elif value:
+        if value:
             value = str(Path(os.path.expandvars(value)).expanduser().absolute())
 
         if v in ("case_root", "archive_root") and value and not Path(value).exists():
@@ -235,9 +214,8 @@ def get_config():
     default file. The checks below stop the submission before anything is
     queued, so a bad request fails at the prompt rather than in the queue:
 
-    * ``preprocess_use_container`` selects the preprocessing mode explicitly.
-      ``shield_exe`` is required and must exist; ``ufs_bin_dir`` likewise when
-      the switch is false (see ``release.resolve_runtime``);
+    * ``shield_exe`` and ``ufs_bin_dir`` are required and must exist (see
+      ``release.resolve_runtime``);
     * ``ensemble_run`` and ``n_ensembles`` must agree.
 
     Derived values:
@@ -313,29 +291,25 @@ def get_config():
         )
         sys.exit(1)
 
-    # preprocess_use_container chooses the mode; ufs_bin_dir is checked only
-    # when preprocessing is not containerized.
     try:
-        mode = resolve_runtime(cfg)
+        resolve_runtime(cfg)
     except ValueError as error:
         logger.error(error)
         sys.exit(1)
-    preprocess_use_container = mode["preprocess_use_container"]
     # Reject an unknown release before queueing.
     try:
         resolve_release(cfg["shield_release"])
     except ValueError as error:
         logger.error(error)
         sys.exit(1)
-    # The Python stages run envs/pyufs natively and inside the preprocess image.
-    # The env path is resolved, so the container needs only its target bound.
+    # The env path is resolved, so the jobs do not depend on the pyUFS/envs link.
     pyufs_env = (PYUFS_DIR / "envs" / "pyufs").resolve()
     pyufs_python = str(pyufs_env / "bin" / "python")
 
     if not Path(os.path.expandvars(cfg["fix_src"])).expanduser().is_dir():
         logger.error(
             f"fix_src not found: {cfg['fix_src']}. Set fix_src to an existing directory, "
-            + "or create it with: python tools/build/update_fix.py --dest /path/to/fix"
+            + "or create it with: python build/update_fix.py --dest /path/to/fix"
         )
         sys.exit(1)
 
@@ -429,7 +403,6 @@ def get_config():
         "CASE_ARCHIVE_SUBDIR": archive_subdir,
         "CASE_PREPROCESS_ONLY": preprocess_only,
         "CASE_NAME": case_name,
-        "CASE_PREPROCESS_USE_CONTAINER": int(preprocess_use_container),
         "PYUFS_PYTHON": pyufs_python,
         "CASE_MODULES": " ".join(str(m) for m in (cfg["modules"] or [])),
         **paths,

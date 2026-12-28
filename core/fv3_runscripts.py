@@ -28,15 +28,11 @@ def gen_shield_run_sh() -> None:
 
 
 def gen_regrid_run_sh() -> None:
-    """Write the launcher of the regrid: one rank per node, one in the container."""
-    if state.preprocess_use_container:
-        launcher = ["mpirun", "-n", "1", "--host", "localhost:1"]
-    else:
-        launcher = scheduler.get_launcher(state.n_nodes, per_node=True)
+    """Write the launcher of the regrid: one rank per node."""
+    launcher = scheduler.get_launcher(state.n_nodes, per_node=True)
     output_path = state.case_dir / "regrid"
     output_path.write_text(f"""#!/bin/sh
 
-unset SLURM_CPUS_PER_TASK
 unset SLURM_CPUS_PER_TASK
 exec {" ".join(launcher)} "$@"
 

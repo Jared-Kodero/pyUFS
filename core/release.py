@@ -5,10 +5,8 @@
 for all other keys are in ``config/run_config.yaml``, which is the same for every
 release. This module is the only place that reads and validates the value.
 
-``resolve_runtime`` checks the execution mode: SHiELD runs from the native
-``shield_exe``; UFS_UTILS runs from a native build or a container image, chosen
-only by ``preprocess_use_container``. ``ufs_bin_dir`` is required and checked only
-when the switch is false. The module imports only fv3_utils from the
+``resolve_runtime`` checks the native paths of SHiELD (``shield_exe``) and UFS_UTILS
+(``ufs_bin_dir``). The module imports only fv3_utils from the
 workflow, so case_submit.py can use it without a case directory.
 """
 
@@ -61,44 +59,22 @@ def restart_overrides(release: str) -> dict[str, dict]:
     return {}
 
 
-def _use_container(cfg: Mapping, component: str) -> bool:
-    """`<component>_use_container` as a strict boolean; strings such as "false" are rejected."""
-    key = f"{component}_use_container"
-    value = cfg.get(key, False)
-    if not isinstance(value, bool):
-        raise TypeError(f"{key} must be true or false, got {value!r}")
-    return value
-
-
 def resolve_runtime(cfg: Mapping) -> dict:
-    """Resolve and check the execution mode of a merged case configuration.
+    """Resolve and check the native paths of a merged case configuration.
 
-    Returns the switch plus ``shield_exe`` and ``ufs_bin_dir`` with environment
-    variables expanded. ``ufs_bin_dir`` is returned empty in container mode.
-    Raises ``ValueError`` with an actionable message when the combination
-    cannot run: a missing or nonexistent native path, or a non-boolean switch.
+    Returns ``shield_exe`` and ``ufs_bin_dir`` with environment variables expanded.
+    Raises ``ValueError`` with an actionable message when a path is unset or missing.
     """
-    prepro_container = _use_container(cfg, "preprocess")
-
     shield_exe = os.path.expandvars(str(cfg.get("shield_exe") or ""))
     if not shield_exe:
         raise ValueError("set shield_exe to the native SHiELD executable.")
     if not Path(shield_exe).is_file():
         raise ValueError(f"shield_exe not found: {shield_exe}")
 
-    ufs_bin_dir = ""
-    if not prepro_container:
-        ufs_bin_dir = os.path.expandvars(str(cfg.get("ufs_bin_dir") or ""))
-        if not ufs_bin_dir:
-            raise ValueError(
-                "preprocess_use_container is false: set ufs_bin_dir to the native "
-                + "UFS_UTILS directory, or set preprocess_use_container: true."
-            )
-        if not Path(ufs_bin_dir).is_dir():
-            raise ValueError(f"ufs_bin_dir not found: {ufs_bin_dir}")
+    ufs_bin_dir = os.path.expandvars(str(cfg.get("ufs_bin_dir") or ""))
+    if not ufs_bin_dir:
+        raise ValueError("set ufs_bin_dir to the native UFS_UTILS directory.")
+    if not Path(ufs_bin_dir).is_dir():
+        raise ValueError(f"ufs_bin_dir not found: {ufs_bin_dir}")
 
-    return {
-        "preprocess_use_container": prepro_container,
-        "shield_exe": shield_exe,
-        "ufs_bin_dir": ufs_bin_dir,
-    }
+    return {"shield_exe": shield_exe, "ufs_bin_dir": ufs_bin_dir}

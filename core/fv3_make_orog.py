@@ -78,7 +78,7 @@ def _run_make_orog(
             )
             f.write(f"{out_grid}\n")
             f.write(f"{orogfile}\n")
-            # mask_only and merge_file, read by UFS_UTILS 1.12 (ignored by the container's)
+            # mask_only and merge_file, read by UFS_UTILS 1.12
             f.write(".false.\nnone\n")
 
         # Run executable

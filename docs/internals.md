@@ -11,7 +11,7 @@ case_submit.sh               requires envs/pyufs and runs with its Python
   -> launchers/case_run.sh      the job: preprocess, SHiELD, regrid, finalize, resubmit
 ```
 
-`case_submit.sh` and `case_continue.sh` run with the Python of `envs/pyufs` (created by `setup_all.sh`), which is required in both native and container mode. Relative paths resolve from the submission directory; `~` and environment variables are expanded. Jobs are named `<parent>.<case>` (`.MEMnn` for ensemble members). `case_root` and `archive_root` are created when missing. The run directory `<case_root>/<parent>/<case>` must not contain the submission directory.
+`case_submit.sh` and `case_continue.sh` run with the Python of `envs/pyufs` (created by `setup_all.sh`). Relative paths resolve from the submission directory; `~` and environment variables are expanded. Jobs are named `<parent>.<case>` (`.MEMnn` for ensemble members). `case_root` and `archive_root` are created when missing. The run directory `<case_root>/<parent>/<case>` must not contain the submission directory.
 
 ## Schedulers
 
@@ -31,7 +31,7 @@ Except for `none`, `n_nodes`, `n_cpus`, `n_cpus_per_task`, `walltime`, `partitio
 
 **None.** The job runs in a new session and its process ID is printed; follow the log with `tail -f shield_driver.log`. `n_nodes` must be 1, and the machine needs at least 6 CPUs. `partition`, `account`, `job_mem_gb`, `exclusive_node`, `constraint_node` and `submit_options` are ignored; `walltime` is not enforced. Ensemble members and the next segment start immediately on submission, so run members one at a time (`run_ensembles`) on a small machine. SHiELD and UFS_UTILS must be built locally (`shield_exe`, `ufs_bin_dir`) and MPI must be on the PATH. `setsid` is part of util-linux; on macOS install it with `brew install util-linux`. `scheduler: null` is rejected; write `none` as a string.
 
-**Building SHiELD.** `tools/build/build_shield.py`, run by `setup_all.sh`, uses `LAUNCHER` (default `srun --mpi=pmix`). Set it for other schedulers, e.g. `LAUNCHER=mpiexec`.
+**Building SHiELD.** `build/build_shield.py`, run by `setup_all.sh`, uses `LAUNCHER` (default `srun --mpi=pmix`). Set it for other schedulers, e.g. `LAUNCHER=mpiexec`.
 
 **Adding a scheduler.** Add `launchers/schedulers/<name>` modeled on `slurm` (executed for the first segment, sourced for later ones), then an entry in `SCHEDULERS` in `core/fv3_scheduler.py` with the job-name variable and default MPI launch prefix.
 
@@ -51,14 +51,9 @@ A `run_config.yaml` or plugins file can pull in shared settings with `include: p
 
 Use `dt_cpld` in `run_config.yaml` for either release; pyUFS writes `dt_ocean` for `202411`. Case-local `input.nml` or `input.yaml` overrides are passed through unchanged, so use the key of the selected release there. The `202604` full-coupler templates disable coupled land, ocean and flux components while SHiELD surface physics stays active.
 
-## Execution modes
+## Execution
 
-| Setting | Behavior |
-| --- | --- |
-| `preprocess_use_container: false` | Native UFS_UTILS from `ufs_bin_dir` with `envs/pyufs`; MPI programs run with the launcher of the scheduler (`srun` under Slurm, `mpiexec` otherwise); `mpi_launcher` overrides the prefix. |
-| `preprocess_use_container: true` | UFS_UTILS from `preprocess_image`; the Python stages run `envs/pyufs` inside it. |
-
-SHiELD always runs from `shield_exe`. `ufs_bin_dir` is required and checked only when `preprocess_use_container` is `false`. A null value takes the repository default (`false`). Host `modules` (set in the site file or the case) are loaded for native execution. In container mode every `container_bindpath` entry must exist on the compute nodes, and the entries must cover the pyUFS directory and the resolved `envs/pyufs`. The images are pulled as published, and the host environment is run unactivated, so its `bin` is not on `PATH` and `mpirun` is the one of the image. `tools/build/install_images.sh` pins the image tag with `PREPROCESS_TAG`, pulls again with `FORCE=1`, and writes a manifest of sources and checksums to `$CONTAINERS_DIR/manifest/`.
+SHiELD runs from `shield_exe` and UFS_UTILS from `ufs_bin_dir`; both are required. The Python stages run `envs/pyufs`. MPI programs run with the launcher of the scheduler (`srun` under Slurm, `mpiexec` otherwise); `mpi_launcher` overrides the prefix. The `modules` of the site file or the case are loaded in every job. Without modules, jobs source `bin/deps/env.sh` if it exists.
 
 ## Grids
 
@@ -70,7 +65,7 @@ Staged grid and orography files are reused only if the settings in `.grid_settin
 
 ## Static datasets
 
-`fix_src` is a writable tree with terrain, climatologies, lookup tables and surface inputs. Missing files are searched by NOAA filename in `fix_src`, then in the NOAA public bucket (newest version first), and stored in `fix_src`. A run stops if a required file is unavailable; `UFS_PY_FIX_REMOTE=0` disables remote lookups. `tools/build/update_fix.py [--dest DIR] [--skip-carto]` mirrors `am/`, `orog/` and `sfc_climo/`, links the CO2 and aerosol files, and fetches Cartopy data. Non-bucket data such as `mld_DR003_c1m_reg2.0.grb` and the ERA5 and PAMIP datasets are staged separately under `fix/external/`. If the model year has no CO2 table, the latest earlier year is used with a warning.
+`fix_src` is a writable tree with terrain, climatologies, lookup tables and surface inputs. Missing files are searched by NOAA filename in `fix_src`, then in the NOAA public bucket (newest version first), and stored in `fix_src`. A run stops if a required file is unavailable; `UFS_PY_FIX_REMOTE=0` disables remote lookups. `build/update_fix.py [--dest DIR] [--skip-carto]` mirrors `am/`, `orog/` and `sfc_climo/`, links the CO2 and aerosol files, and fetches Cartopy data. Non-bucket data such as `mld_DR003_c1m_reg2.0.grb` and the ERA5 and PAMIP datasets are staged separately under `fix/external/`. If the model year has no CO2 table, the latest earlier year is used with a warning.
 
 ## Initial-condition sources
 
@@ -122,7 +117,7 @@ A case-local `input.yaml`, `input.yml` or `input.nml` overrides the generated na
 
 Warm starts read `state.yaml`, not the regenerated configuration, and reject changes to model-defining settings (grid, levels, initialization). Plugin settings are stored at the cold start. `case_continue.sh` reads the model time of the newest restart (`RESTART/coupler.res`, or `INPUT/coupler.res` once promoted), finds the matching segment among the `resubmit + 1` recorded in `state.yaml`, and resubmits from there; `RESTART/`, `HIST/`, `OUTPUT/` and `IC/` are kept. In-place continuation uses the `resubmit` stored in `state.yaml`, so a run is extended with `--restart-dir`, which uses the `resubmit` of the new `run_config.yaml`.
 
-With `archive_data: true`, `core/fv3_finalize_run.py` runs after the regrid of the last segment. It copies `OUTPUT/*.nc`, `state.yaml`, `run_config.yaml` (as taken at the cold start), `LOGS/shield/` (as `shield_log/`), `LOGS/regrid/` (as `regrid_log/`) and the driver log to the archive, writes `restart.tar.gz` (`RESTART/`, `state.yaml`, `run_config.yaml` and the surface tool configs, which are also copied beside it), points `run` at the archive, and deletes `OUTPUT/*.nc` from the working directory. With `--restart-dir`, the surface tool configs in `DIR` are used unless the submission directory has its own, so their input files must still exist; the grid and ICs are rebuilt and model time comes from `RESTART/coupler.res`; `DIR` must be inside `container_bindpath` in container mode, and ensemble members are read from `DIR/memNN`.
+With `archive_data: true`, `core/fv3_finalize_run.py` runs after the regrid of the last segment. It copies `OUTPUT/*.nc`, `state.yaml`, `run_config.yaml` (as taken at the cold start), `LOGS/shield/` (as `shield_log/`), `LOGS/regrid/` (as `regrid_log/`) and the driver log to the archive, writes `restart.tar.gz` (`RESTART/`, `state.yaml`, `run_config.yaml` and the surface tool configs, which are also copied beside it), points `run` at the archive, and deletes `OUTPUT/*.nc` from the working directory. With `--restart-dir`, the surface tool configs in `DIR` are used unless the submission directory has its own, so their input files must still exist; the grid and ICs are rebuilt and model time comes from `RESTART/coupler.res`; ensemble members are read from `DIR/memNN`.
 
 ## Driver log and `state.yaml`
 
@@ -136,6 +131,10 @@ Members 2 and up receive deterministic temperature noise seeded by the case chec
 
 ## Building
 
-`tools/build/build_shield.py` reads the modules from `config/site/oscar.yaml`, needs gfortran 10 or later, and builds in `/tmp/$USER/FV3-<release>-public`, which is deleted on every run. The executable goes to `bin/<release>.fv3.public_SHiELD_nh.<comp>.<bit>.gnu.x` with a `.manifest.yaml` beside it. Options: `--release`, `--comp repro|prod|debug` (default `repro`), `--bit 32bit|64bit` (default `32bit`: 32-bit dynamical core, 64-bit physics), `--clean cleanall|clean|noclean`, `--pic/--no-pic`, `--avx-level`, `--fflags`, `--no-compile`.
+`build/build_shield.py` reads the modules from the site file (`--site`, default `config/site/oscar.yaml`), needs gfortran 10 or later, and builds in `/tmp/$USER/FV3-<release>-public`, which is deleted on every run. The executable goes to `bin/<release>.fv3.public_SHiELD_nh.<comp>.<bit>.gnu.x` with a `.manifest.yaml` beside it. Options: `--release`, `--comp repro|prod|debug` (default `repro`), `--bit 32bit|64bit` (default `32bit`: 32-bit dynamical core, 64-bit physics), `--clean cleanall|clean|noclean`, `--pic/--no-pic`, `--avx-level`, `--fflags`, `--no-compile`.
 
-`tools/build/build_ufs.py [-j N]` installs UFS_UTILS 1.12.0 to `bin/preprocessing` with `manifest.yaml`. Later releases write a surface file format SHiELD cannot read.
+`build/build_ufs.py [-j N]` installs UFS_UTILS 1.12.0 to `bin/preprocessing` with `manifest.yaml`. Later releases write a surface file format SHiELD cannot read.
+
+`build/build_fre_nctools.py [--site PATH] [-j N]` installs the newest FRE-NCtools release to `bin/fre_nctools` with `manifest.yaml`.
+
+`build/build_basics.py PACKAGE ... [-j N] [--site PATH]` builds `PACKAGES` into `bin/deps` and records them in `libs.yaml`. With a `--site` that has modules, only the named packages are built.

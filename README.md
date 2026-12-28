@@ -8,10 +8,10 @@ All keys and defaults: [`config/run_config.yaml`](config/run_config.yaml). Detai
 
 ```bash
 cd /path/to/pyUFS
-./setup_all.sh --all                                    # env, SHiELD 202411, UFS_UTILS, fix data
-./setup_all.sh --all --release 202411 202604            # both SHiELD releases
-./setup_all.sh --skip-env --skip-fix --release 202604   # add a release later
-./setup_all.sh --skip-shield --skip-ufs --skip-fix      # envs/pyufs only (required to submit)
+./setup_all.sh --all                                              # env, SHiELD 202411, UFS_UTILS, FRE-NCtools, fix data
+./setup_all.sh --all --release 202411 202604                      # both SHiELD releases
+./setup_all.sh --skip-env --skip-fre --skip-fix --release 202604  # add a release later
+./setup_all.sh --skip-shield --skip-ufs --skip-fre --skip-fix     # envs/pyufs only (required to submit)
 ```
 
 Put the printed paths in your case:
@@ -21,7 +21,7 @@ shield_exe: /path/to/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 ufs_bin_dir: /path/to/bin/preprocessing
 ```
 
-Site settings (`fix_src`, `case_root`, `archive_root`, `shield_exe`, `ufs_bin_dir`, the container paths, `modules` and `partition`) are empty in `config/run_config.yaml`. Include the file of your site from `config/site/` in each case, or set the keys in the case:
+Site settings (`fix_src`, `case_root`, `archive_root`, `shield_exe`, `ufs_bin_dir`, `modules` and `partition`) are empty in `config/run_config.yaml`. Include the file of your site from `config/site/` in each case, or set the keys in the case:
 
 ```yaml
 include: $PYUFS_DIR/config/site/oscar.yaml   # Oscar; config/site/pbs.yaml is a template
@@ -398,26 +398,38 @@ fv_nest_nml:
   grid_pes: [72, 24]  # global (divisible by 6), nest02; sum <= n_cpus
 ```
 
-## 13. Releases and containers
+## 13. Releases and builds
 
 ```yaml
 shield_release: "202604"       # default "202411"; must match shield_exe
 shield_exe: /path/to/bin/202604.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 ```
 
-```yaml
-# Container preprocessing (SHiELD itself always runs from shield_exe)
-preprocess_use_container: true     # UFS_UTILS from the image, Python from envs/pyufs
-# must cover pyUFS and `realpath envs/pyufs`
-container_bindpath: ["/oscar", "/sss", "/users", "/jobtmp"]
-```
+`setup_all.sh --site PATH` (default `config/site/oscar.yaml`) builds with the `modules` of that site file. HDF5 and NetCDF must have parallel I/O.
 
-The image is pulled on first use (`run/image_build.log`) or in advance:
+### Machines without environment modules
+
+When the site file has no `modules` (empty, null or missing), provide gcc, g++, gfortran (10 or later), CMake (3.26 or later), make, m4, perl, pkg-config, git and curl, and for FRE-NCtools and NCO also autoconf, automake and libtool. `build_basics.py` builds flex and bison, which NCO needs, if they are missing. The libraries come from your environment or from `build/build_basics.py`, which nothing runs for you:
 
 ```bash
-CONTAINERS_DIR=/path/to/containers TMP_DIR=/scratch bash tools/build/install_images.sh preprocess
-FORCE=1 CONTAINERS_DIR=/path/to/containers bash tools/build/install_images.sh preprocess    # pull again
+envs/pyufs/bin/python build/build_basics.py all                    # every library, and NCO
+envs/pyufs/bin/python build/build_basics.py netcdf-fortran esmf    # or only some
 ```
+
+It builds the newest releases into `bin/deps/`, including dependencies that `bin/deps` lacks, on all available cores (`-j` to change). `bin/deps/libs.yaml` records versions and paths, and builds and jobs source `bin/deps/env.sh`. A build that lacks a library stops with the command to run.
+
+```bash
+./setup_all.sh --site config/site/generic.yaml --all
+```
+
+```yaml
+# run_config.yaml of each case
+include: /path/to/pyUFS/config/site/generic.yaml   # paths, scheduler: none, no modules
+```
+
+### FRE-NCtools
+
+`build/build_fre_nctools.py --site PATH` installs the newest FRE-NCtools release, with MPI, to `bin/fre_nctools/`, and needs NCO (from the system, an `nco` module, or `build_basics.py nco`) (`--skip-fre` leaves it out of `setup_all.sh`). pyUFS jobs do not use it: add `bin/fre_nctools/bin` to `PATH` for interactive work, after loading the site modules.
 
 ## 14. Troubleshooting
 
@@ -429,7 +441,7 @@ FORCE=1 CONTAINERS_DIR=/path/to/containers bash tools/build/install_images.sh pr
 | Regridding | numbered files in `run/OUTPUT/` |
 
 ```bash
-python tools/build/update_fix.py --dest /path/to/fix   # prefetch fix data
+python build/update_fix.py --dest /path/to/fix   # prefetch fix data
 export UFS_PY_FIX_REMOTE=0                       # no fix downloads (before submitting)
 (cd tests && ./submit.sh)                        # regression cases
 ```

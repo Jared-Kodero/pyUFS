@@ -34,11 +34,8 @@ def _run_lakefrac(
         f"{c_res}",
         f"{topo}",
     ]
-    if not state.preprocess_use_container:
-        # lake status source, lake depth source, cutoff, binary_lake
-        cmd += ["GLDBV2", "GLDBV2", f"{lake_cutoff}", "0"]
-    else:
-        cmd.append(f"{lake_cutoff}")
+    # lake status source, lake depth source, cutoff, binary_lake
+    cmd += ["GLDBV2", "GLDBV2", f"{lake_cutoff}", "0"]
     run_cmd(cmd, desc={"tile": tile}, cwd=workdir, stdout=log_file, stderr=log_file)
     _require_var(workdir / f"oro.C{c_res}.tile{tile}.nc", "lake_frac", "lakefrac")
 

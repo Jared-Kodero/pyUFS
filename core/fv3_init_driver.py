@@ -46,9 +46,6 @@ from fv3_utils import (
 from global_cycle_driver import GLOBAL_GTYPES, run_surface_cycle
 from release import resolve_release
 
-# UFS_UTILS executables inside the preprocess image, used when ufs_bin_dir is unset.
-CONTAINER_UFS_BIN_DIR = Path("/UFS_UTILS/exec")
-
 # Files the user may supply; logged with their full path when set.
 USER_FILES = {
     "ims_snow_file": "IMS snow file",
@@ -88,10 +85,7 @@ def _log_initial_state(tool_configs: dict[str, dict]) -> None:
         log.info("Archive directory: none, archive_data is false")
     log.info("Model input directory: %s", state.model_input_dir or "none")
     log.info("Fix directory: %s", state.fix_src)
-    if state.preprocess_use_container:
-        log.info("UFS_UTILS directory: container image, %s", state.ufs_bin_dir)
-    else:
-        log.info("UFS_UTILS directory: %s", state.ufs_bin_dir)
+    log.info("UFS_UTILS directory: %s", state.ufs_bin_dir)
     log.info("SHiELD executable: %s", state.shield_exe)
     log.info("Python executable: %s", os.getenv("PYUFS_PYTHON"))
     settings = {k: v for cfg in tool_configs.values() for k, v in cfg.items()}
@@ -209,12 +203,8 @@ def _load_initial_state() -> None:
     state.update(merged_config)
     state.update(runtime_env)
     # case_submit.py (release.resolve_runtime) checked the native paths.
-    # preprocess_use_container alone chooses its mode; ufs_bin_dir is then ignored.
     state.shield_exe = os.path.expandvars(state.shield_exe)
-    _ufs_bin_dir = (
-        CONTAINER_UFS_BIN_DIR if state.preprocess_use_container else state.ufs_bin_dir
-    )
-    state.ufs_bin_dir = Path(os.path.expandvars(str(_ufs_bin_dir)))
+    state.ufs_bin_dir = Path(os.path.expandvars(str(state.ufs_bin_dir)))
 
     for key in ("init_datetime", "run_length"):
         if state[key] is None:

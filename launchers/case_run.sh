@@ -33,12 +33,10 @@ export SESSION_START_TIME=$(date +%s)
 mkdir -p "$CASE_DIR"
 
 
-# PULL MISSING IMAGES. install_images.sh skips images that exist and fails if one
-# cannot be pulled; it runs as a child process so its module/env changes do not leak.
-IMAGES=()
-if (( ${CASE_PREPROCESS_USE_CONTAINER:-0} == 1 )); then IMAGES+=(preprocess); fi
-if (( ${#IMAGES[@]} )); then
-    bash "$PYUFS_DIR/tools/build/install_images.sh" "${IMAGES[@]}" > "$CASE_DIR/image_build.log" 2>&1
+
+# MPI and libraries of build/build_basics.py (no modules)
+if [[ -z $CASE_MODULES && -f $PYUFS_DIR/bin/deps/env.sh ]]; then
+    source "$PYUFS_DIR/bin/deps/env.sh"
 fi
 
 # CREATE SYMLINK TO CASE_DIR
@@ -63,19 +61,7 @@ export TMPDIR="$CASE_DIR/TMP"
 [ -n "$CASE_DIR" ] && rm -rf "$TMPDIR"
 mkdir -p "$TMPDIR"
 
-export APPTAINER_CACHEDIR="$TMPDIR"
-export APPTAINER_HOME=$HOME
-export APPTAINER_BINDPATH=$(printf "%s" "$CONTAINER_BINDPATH" | base64 -d)
-
-
-
-# Python steps: stage.sh, natively or inside the preprocess image. There it runs with
-# plain bash, since a login shell resets PATH and drops the image's mpirun.
-if (( ${CASE_PREPROCESS_USE_CONTAINER:-0} == 0 )); then
-    STAGE="$PYUFS_DIR/launchers/stage.sh"
-else
-    STAGE="apptainer exec $PREPROCESS_SIF bash $PYUFS_DIR/launchers/stage.sh"
-fi
+STAGE="$PYUFS_DIR/launchers/stage.sh"
 
 
 $STAGE preprocess  # stage grid and IC files (if needed)
@@ -104,7 +90,7 @@ EXIT_CODE=$(<"$EXIT_CODE_FILE")
 
 if (( EXIT_CODE == 0 )); then
     rm -rf "$TMPDIR"
-    unset TMPDIR APPTAINER_CACHEDIR
+    unset TMPDIR
 fi
 
 

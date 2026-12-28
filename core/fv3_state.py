@@ -112,11 +112,7 @@ class FV3State:
     case_root: str | None = None
     archive_root: str | None = None
     archive_subdir: str | None = None
-    preprocess_use_container: bool = False  # run UFS_UTILS from preprocess_image
     ufs_bin_dir: Path | None = None  # UFS_UTILS executables
-    preprocess_image: str | None = None
-    containers_root: str | None = None
-    container_bindpath: list[str] | None = None
     modules: list[str] | None = None
     shield_release: str | None = None
     shield_exe: str | None = None

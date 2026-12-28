@@ -7,6 +7,5 @@
 **/*.log
 **/*.png
 *.patch
-*.sif
 .fix_raw/
 .vscode

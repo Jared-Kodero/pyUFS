@@ -30,7 +30,7 @@ def release_info() -> dict[str, str | None]:
 
     Called by the initial run, which stores them in state.yaml; log_release logs them.
     The branch is read from .git/HEAD of
-    the pyUFS checkout (no git binary is needed inside the containers) and the
+    the pyUFS checkout (no git binary is needed) and the
     shield_exe with the shield_release from the run configuration. Returns the values for state.yaml.
     """
     branch = "unknown"
@@ -47,12 +47,7 @@ def release_info() -> dict[str, str | None]:
         state.submit_dir / "run_config.yaml",
         defaults=state.configs / "run_config.yaml",
     )
-    if config.get("preprocess_use_container"):
-        image = config.get("preprocess_image")
-        name = Path(str(image)).name if image else ""
-        ufs_utils = f"container image {name}".strip()
-    else:
-        ufs_utils = ufs_utils_version(config.get("ufs_bin_dir"))
+    ufs_utils = ufs_utils_version(config.get("ufs_bin_dir"))
 
     shield_exe = os.path.expandvars(str(config.get("shield_exe") or "")).strip()
     release = resolve_release(config.get("shield_release"))
@@ -174,28 +169,15 @@ def stage_for_reuse(src_dir: Path, mod_dir: Path, keys: tuple = GRID_KEYS) -> No
 def get_launcher(n_procs: int, serial: bool = False) -> list:
     """Command prefix for the preprocessing executables.
 
-    Native preprocessing (preprocess_use_container false) launches MPI steps with the
-    launcher of the scheduler (scheduler.get_launcher): srun steps of the Slurm
-    allocation, which Slurm places on any node of the job, or mpiexec under PBS. In the container
-    the MPI steps use mpirun on this node: the rank count follows the CPUs visible to
-    the process, which can exceed the Slurm task slots (n_cpus_per_task > 1), so
-    oversubscription is allowed; Open MPI then does not bind ranks to cores.
+    MPI steps use the launcher of the scheduler (scheduler.get_launcher): srun steps of
+    the Slurm allocation, which Slurm places on any node of the job, or mpiexec otherwise.
 
     ``serial`` marks a program that is not MPI (orog, lakefrac, make_solo_mosaic).
-    It runs bare, with no prefix, in both modes, so it can use the memory of the
-    whole job (a one-task srun step is limited to its own share and can be OOM killed).
+    It runs bare, with no prefix, so it can use the memory of the whole job (a one-task
+    srun step is limited to its own share and can be OOM killed).
     """
     if serial:
         return []
-    if state.preprocess_use_container:
-        return [
-            "mpirun",
-            "--oversubscribe",
-            "-np",
-            str(n_procs),
-            "--host",
-            f"localhost:{n_procs}",
-        ]
     return scheduler.get_launcher(n_procs, state.mpi_launcher)
 
 
