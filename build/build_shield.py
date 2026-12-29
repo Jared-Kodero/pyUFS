@@ -51,7 +51,6 @@ from release import DEFAULT_RELEASE, VALID_RELEASES
 from utils import (
     BUILD_CONFIG,
     BUILD_ROOT,
-    REPO,
     bash,
     dump_yaml,
     machine_config,
@@ -118,8 +117,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--machine-config",
         type=Path,
-        default=REPO / "config" / "machines" / "oscar.yaml",
-        help="Machine file with the modules to build with (default: config/machines/oscar.yaml)",
+        help="Machine file with the modules to build with (default: none, no modules)",
     )
     return parser.parse_args()
 
@@ -178,7 +176,8 @@ def main() -> None:
     # Step 1: check that the modules load before anything is downloaded.
     module_lines = module_script(modules)
     log.info(f"{tag}; modules: {', '.join(modules)}")
-    require(module_lines, modules, ["mpich", "netcdf-c", "netcdf-fortran", "libyaml"])
+    packages = ["mpich", "netcdf-c", "netcdf-fortran", "libyaml"]
+    require(module_lines, modules, packages, args.machine_config)
     bash(module_lines)
 
     # Step 2: clone SHiELD_build into a fresh tree and check out the release tag.

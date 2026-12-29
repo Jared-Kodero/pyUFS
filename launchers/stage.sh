@@ -21,7 +21,7 @@ shift
 export CONDA_PREFIX="$(dirname "$(dirname "$PYUFS_PYTHON")")"
 export PATH="$CONDA_PREFIX/bin:$PATH"
 # Before the activation: the conda env must keep its own ESMFMKFILE (ESMPy).
-if [[ -z $CASE_MODULES && -f $PYUFS_DIR/bin/deps/env.sh ]]; then source "$PYUFS_DIR/bin/deps/env.sh"; fi
+if [[ -n $CASE_ENV_SCRIPT ]]; then source "$CASE_ENV_SCRIPT"; fi
 for f in "$CONDA_PREFIX"/etc/conda/activate.d/*.sh; do
     [ -f "$f" ] && source "$f"
 done

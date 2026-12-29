@@ -405,26 +405,32 @@ shield_release: "202604"       # default "202411"; must match shield_exe
 shield_exe: /path/to/bin/202604.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 ```
 
-`setup_all.sh --machine-config PATH` (default `config/machines/oscar.yaml`) builds with the `modules` of that machine file. HDF5 and NetCDF must have parallel I/O.
+`setup_all.sh --machine-config PATH` builds with the `modules` of that machine file; `setup_all.sh` asks for confirmation before a build (`-y` skips it). Without the file, no modules are loaded. HDF5 and NetCDF must have parallel I/O.
 
 ### Machines without environment modules
 
-When the machine file has no `modules` (empty, null or missing), provide gcc, g++, gfortran (10 or later), CMake (3.26 or later), make, m4, perl, pkg-config, git and curl, and for FRE-NCtools and NCO also autoconf, automake and libtool. `build_basics.py` builds flex and bison, which NCO needs, if they are missing. The libraries come from your environment or from `build/build_basics.py`, which nothing runs for you:
+Without a machine file, or when it has no `modules` (empty, null or missing), provide gcc, g++, gfortran (10 or later), CMake (3.26 or later), make, m4, perl, pkg-config, git and curl, and for FRE-NCtools and NCO also autoconf, automake and libtool. `build_basics.py` builds flex and bison, which NCO needs, if they are missing. The libraries come from your environment or from `build/build_basics.py`, which nothing runs for you:
 
 ```bash
 envs/pyufs/bin/python build/build_basics.py all                    # every library, and NCO
 envs/pyufs/bin/python build/build_basics.py netcdf-fortran esmf    # or only some
 ```
 
-It builds the newest releases into `bin/deps/`, including dependencies that `bin/deps` lacks, on all available cores (`-j` to change). `bin/deps/libs.yaml` records versions and paths, and builds and jobs source `bin/deps/env.sh`. A build that lacks a library stops with the command to run.
+It builds the newest releases into `bin/deps/`, including, without modules, dependencies that `bin/deps` lacks, on all available cores (`-j` to change). `bin/deps/libs.yaml` records versions and paths, and builds source `bin/deps/env.sh`. Jobs source it only when `env_script` names it. A build that lacks libraries lists them and stops with the command to run.
 
 ```bash
-./setup_all.sh --machine-config config/machines/generic.yaml --all
+./setup_all.sh --all
 ```
 
 ```yaml
 # run_config.yaml of each case
-include: /path/to/pyUFS/config/machines/generic.yaml   # paths, scheduler: none, no modules
+scheduler: none
+env_script: /path/to/pyUFS/bin/deps/env.sh   # only after build_basics.py
+fix_src: /path/to/pyUFS/fix
+case_root: $HOME/gfdl_shield/cases
+archive_root: $HOME/gfdl_shield/archive
+ufs_bin_dir: /path/to/pyUFS/bin/preprocessing
+shield_exe: /path/to/pyUFS/bin/202411.fv3.public_SHiELD_nh.repro.32bit.gnu.x
 ```
 
 ### FRE-NCtools

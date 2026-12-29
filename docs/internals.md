@@ -53,7 +53,7 @@ Use `dt_cpld` in `run_config.yaml` for either release; pyUFS writes `dt_ocean` f
 
 ## Execution
 
-SHiELD runs from `shield_exe` and UFS_UTILS from `ufs_bin_dir`; both are required. The Python stages run `envs/pyufs`. MPI programs run with the launcher of the scheduler (`srun` under Slurm, `mpiexec` otherwise); `mpi_launcher` overrides the prefix. The `modules` of the machine file or the case are loaded in every job. Without modules, jobs source `bin/deps/env.sh` if it exists.
+SHiELD runs from `shield_exe` and UFS_UTILS from `ufs_bin_dir`; both are required. The Python stages run `envs/pyufs`. MPI programs run with the launcher of the scheduler (`srun` under Slurm, `mpiexec` otherwise); `mpi_launcher` overrides the prefix. The `modules` of the machine file or the case are loaded in every job. Jobs source the `env_script` of the case or the machine file, if set.
 
 ## Grids
 
@@ -131,7 +131,7 @@ Members 2 and up receive deterministic temperature noise seeded by the case chec
 
 ## Building
 
-`build/build_shield.py` reads the modules from the machine file (`--machine-config`, default `config/machines/oscar.yaml`), needs gfortran 10 or later, and builds in `/tmp/$USER/FV3-<release>-public`, which is deleted on every run. The executable goes to `bin/<release>.fv3.public_SHiELD_nh.<comp>.<bit>.gnu.x` with a `.manifest.yaml` beside it. Options: `--release`, `--comp repro|prod|debug` (default `repro`), `--bit 32bit|64bit` (default `32bit`: 32-bit dynamical core, 64-bit physics), `--clean cleanall|clean|noclean`, `--pic/--no-pic`, `--avx-level`, `--fflags`, `--no-compile`.
+`build/build_shield.py` reads the modules from the machine file (`--machine-config`, default none), needs gfortran 10 or later, and builds in `/tmp/$USER/FV3-<release>-public`, which is deleted on every run. The executable goes to `bin/<release>.fv3.public_SHiELD_nh.<comp>.<bit>.gnu.x` with a `.manifest.yaml` beside it. Options: `--release`, `--comp repro|prod|debug` (default `repro`), `--bit 32bit|64bit` (default `32bit`: 32-bit dynamical core, 64-bit physics), `--clean cleanall|clean|noclean`, `--pic/--no-pic`, `--avx-level`, `--fflags`, `--no-compile`.
 
 `build/build_ufs.py [-j N]` installs UFS_UTILS 1.12.0 to `bin/preprocessing` with `manifest.yaml`. Later releases write a surface file format SHiELD cannot read.
 

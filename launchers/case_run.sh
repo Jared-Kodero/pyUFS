@@ -34,9 +34,9 @@ mkdir -p "$CASE_DIR"
 
 
 
-# MPI and libraries of build/build_basics.py (no modules)
-if [[ -z $CASE_MODULES && -f $PYUFS_DIR/bin/deps/env.sh ]]; then
-    source "$PYUFS_DIR/bin/deps/env.sh"
+# env_script of run_config.yaml
+if [[ -n $CASE_ENV_SCRIPT ]]; then
+    source "$CASE_ENV_SCRIPT"
 fi
 
 # CREATE SYMLINK TO CASE_DIR

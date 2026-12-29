@@ -65,6 +65,7 @@ Case identity and control
                              created in the case directory
 Software
     CASE_MODULES             ``modules`` joined by spaces, loaded by launchers/stage.sh
+    CASE_ENV_SCRIPT          ``env_script``, sourced by case_run.sh and stage.sh, or empty
     PYUFS_PYTHON             python of pyUFS/envs/pyufs, with the env path resolved
 Paths
     PYUFS_DIR, CASE_ROOT_DIR, ARCHIVE_ROOT_DIR
@@ -405,6 +406,7 @@ def get_config():
         "CASE_NAME": case_name,
         "PYUFS_PYTHON": pyufs_python,
         "CASE_MODULES": " ".join(str(m) for m in (cfg["modules"] or [])),
+        "CASE_ENV_SCRIPT": os.path.expandvars(cfg["env_script"] or ""),
         **paths,
     }
 

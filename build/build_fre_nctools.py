@@ -2,7 +2,7 @@
 """Build FRE-NCtools, natively.
 
     python build/build_fre_nctools.py
-    python build/build_fre_nctools.py --machine-config config/machines/generic.yaml -j 16
+    python build/build_fre_nctools.py -j 16
 
 Build FRE-NCtools (the tag in build.yaml, else the newest release) with MPI into bin/fre_nctools. These tools are for
 interactive use: the pyUFS jobs use those of UFS_UTILS and do not have them on PATH.
@@ -32,7 +32,6 @@ from pyufs_links import link_parent_dir
 from utils import (
     BUILD_CONFIG,
     BUILD_ROOT,
-    REPO,
     bash,
     clone,
     dump_yaml,
@@ -73,8 +72,7 @@ def main() -> None:
     parser.add_argument(
         "--machine-config",
         type=Path,
-        default=REPO / "config" / "machines" / "oscar.yaml",
-        help="Machine file with the modules to build with (default: config/machines/oscar.yaml)",
+        help="Machine file with the modules to build with (default: none, no modules)",
     )
     args = parser.parse_args()
 
@@ -82,7 +80,8 @@ def main() -> None:
     env = module_script(modules)
     if modules:
         env += "module load nco 2>/dev/null\n"
-    require(env, modules, ["mpich", "netcdf-c", "netcdf-fortran", "nco"])
+    packages = ["mpich", "netcdf-c", "netcdf-fortran", "nco"]
+    require(env, modules, packages, args.machine_config)
     toolchain = bash(env + PREFLIGHT, capture=True).strip().splitlines()
 
     tag = CONFIG["tag"] or latest(CONFIG["url"])

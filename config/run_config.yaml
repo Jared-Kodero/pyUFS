@@ -10,6 +10,7 @@ archive_root: null # str, required when archive_data is true: archive base direc
 archive_subdir: null # str: group directory below archive_root (e.g. hindcast); required with archive_data. Outputs: <archive_root>/<archive_subdir>/<parent>/<case_name>; <parent> is omitted when it equals archive_subdir.
 ufs_bin_dir: null # str, required: directory of the UFS_UTILS executables (chgres_cube, orog, ...); must exist.
 modules: null # list of str: host modules for the native shield_exe and, when ufs_bin_dir is set, for preprocessing and regridding.
+env_script: null # str: shell file that the job sources, e.g. $PYUFS_DIR/bin/deps/env.sh of build_basics.py; null sources none.
 shield_release: "202411" # or "202604"; null selects 202411. Must match the release of shield_exe.
 shield_exe: null # str, required: native executable of shield_release; must exist.
 

@@ -2,7 +2,7 @@
 """Build all UFS_UTILS tools, natively.
 
     python build/build_ufs.py
-    python build/build_ufs.py --machine-config config/machines/generic.yaml -j 16
+    python build/build_ufs.py -j 16
 
 Build the UFS_UTILS release set in build.yaml. Load the `modules` of the machine file and
 its build_modules (without modules, use the software of the current environment),
@@ -39,7 +39,6 @@ from pyufs_links import link_parent_dir
 from utils import (
     BUILD_CONFIG,
     BUILD_ROOT,
-    REPO,
     bash,
     clone,
     dump_yaml,
@@ -134,8 +133,7 @@ def main() -> None:
     parser.add_argument(
         "--machine-config",
         type=Path,
-        default=REPO / "config" / "machines" / "oscar.yaml",
-        help="Machine file with the modules to build with (default: config/machines/oscar.yaml)",
+        help="Machine file with the modules to build with (default: none, no modules)",
     )
     args = parser.parse_args()
 
@@ -153,6 +151,7 @@ def main() -> None:
         modules,
         ["mpich", "zlib", "libpng", "libjpeg", "jasper", "openblas", "netcdf-c"]
         + ["netcdf-fortran", "esmf"],
+        args.machine_config,
     )
     log.info(f"modules: {', '.join(modules)}; build only: {', '.join(build_modules)}")
     toolchain = bash(build_env + PREFLIGHT, capture=True).strip().splitlines()

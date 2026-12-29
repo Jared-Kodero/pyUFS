@@ -7,7 +7,7 @@
 
 Each package is built from its newest release unless build.yaml pins one, and packages it depends on are built too if
 bin/deps lacks them. bin/deps/libs.yaml records the versions and paths, and bin/deps/env.sh
-is sourced by the builds and jobs of machines without modules. With a --machine-config that has modules,
+is sourced by the builds, and by jobs whose env_script names it. With a --machine-config that has modules,
 only the named packages are built, against those modules.
 
 The system must provide gcc, g++, gfortran, CMake (3.26 or later), make, m4, perl,
@@ -58,24 +58,34 @@ def check(name: str) -> str:
     return pkg["check"] or " || ".join(LINKS.format(lib) for lib in pkg["link"])
 
 
-def require(env: str, modules: list[str], names: list[str]) -> None:
+def lacks(env: str, name: str) -> bool:
+    """Whether `env` does not provide the package."""
+    # Some modules only set CMAKE_PREFIX_PATH, which the link checks do not search.
+    search = 'for p in ${CMAKE_PREFIX_PATH//:/ }; do export LIBRARY_PATH="${LIBRARY_PATH:+$LIBRARY_PATH:}$p/lib:$p/lib64"; done\n'
+    command = ["bash", "-c", env + search + check(name)]
+    return subprocess.run(command, capture_output=True, check=False).returncode != 0
+
+
+def require(
+    env: str, modules: list[str], names: list[str], machine_file: Path | None = None
+) -> None:
     """Exit with the command to run if `env` lacks any of the packages `names`."""
-    # Libraries of modules may be visible to CMake only, so just these are checked there.
+    subprocess.run(["bash", "-c", env], check=True)  # a module that fails to load
+    # Modules bring their own zlib and libjpeg, which need not be on the search path.
     if modules:
-        names = [name for name in names if name in ("netcdf-c", "nco")]
-    missing = [
-        name
-        for name in names
-        if subprocess.run(
-            ["bash", "-c", env + check(name)],
-            capture_output=True,
-            check=False,
-        ).returncode
-    ]
+        names = [name for name in names if name not in ("zlib", "libjpeg")]
+    missing = {name for name in names if lacks(env, name)}
+    for name in reversed(PACKAGES):
+        if name in missing:
+            deps = PACKAGES[name]["deps"] or []
+            missing.update(dep for dep in deps if lacks(env, dep))
     if missing:
-        machine = " --machine-config <your machine file>" if modules else ""
-        command = f"python build/build_basics.py {' '.join(missing)}{machine}"
-        sys.exit(f"missing: {', '.join(missing)}\nload a module, or run: {command}")
+        packages = " ".join(name for name in PACKAGES if name in missing)
+        option = f" --machine-config {machine_file}" if machine_file else ""
+        command = f"{sys.executable} {__file__} {packages}{option}"
+        sys.exit(
+            f"missing: {packages}\nload modules that provide them, or run:\n  {command}"
+        )
 
 
 def env_script(record: dict) -> str:

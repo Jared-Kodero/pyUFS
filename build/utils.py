@@ -21,9 +21,10 @@ BUILD_ROOT = Path(BUILD_CONFIG["build_root"]) / (
 )
 
 
-def machine_config(path: Path) -> dict:
-    """Repository defaults with the settings of a machine file."""
-    return load_config(REPO / "config" / "run_config.yaml") | load_config(path)
+def machine_config(path: Path | None) -> dict:
+    """Repository defaults, with the settings of a machine file if one is given."""
+    defaults = load_config(REPO / "config" / "run_config.yaml")
+    return defaults | load_config(path) if path else defaults
 
 
 def bash(script: str, cwd: Path | None = None, capture: bool = False) -> str:
@@ -75,12 +76,12 @@ def version_record(
 
 
 def module_script(modules: list[str]) -> str:
-    """Shell lines that load `modules` in a fresh bash. Without modules they source
-    bin/deps/env.sh of build_basics.py, if it is there."""
-    deps = REPO / "bin" / "deps"
+    """Shell lines that load `modules` in a fresh bash, then source bin/deps/env.sh of
+    build_basics.py, if it is there."""
+    env = REPO / "bin" / "deps" / "env.sh"
+    source = f"source {shlex.quote(str(env))}\n" if env.is_file() else ""
     if not modules:
-        env = deps / "env.sh"
-        return f"source {shlex.quote(str(env))}\n" if env.is_file() else ""
+        return source
     loads = "".join(f"module load {shlex.quote(name)} || exit 1\n" for name in modules)
     init = (
         "if [[ -z ${MODULESHOME:-} || ! -f $MODULESHOME/init/sh ]]; then\n"
@@ -88,8 +89,7 @@ def module_script(modules: list[str]) -> str:
         "fi\n"
         'source "$MODULESHOME/init/sh"\n'
     )
-    # Last on PATH: what build_basics.py added for the machine, e.g. NCO.
-    return init + loads + f'export PATH="$PATH:{deps}/bin"\n'
+    return init + loads + source
 
 
 def clone(url: str, ref: str, dest: Path) -> str:

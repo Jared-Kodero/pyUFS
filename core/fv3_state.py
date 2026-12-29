@@ -114,6 +114,7 @@ class FV3State:
     archive_subdir: str | None = None
     ufs_bin_dir: Path | None = None  # UFS_UTILS executables
     modules: list[str] | None = None
+    env_script: str | None = None
     shield_release: str | None = None
     shield_exe: str | None = None
     # Job submission
