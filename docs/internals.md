@@ -111,7 +111,7 @@ Every step waits for the largest rank. FMS gives a rank `floor` or `ceil` of the
 
 ## Namelists, tables and diagnostics
 
-A case-local `input.yaml`, `input.yml` or `input.nml` overrides the generated namelists; case-local `diag_table`, `field_table.yaml` or `field_table`, and `data_table` override the defaults. The `diag_table` title and base date are replaced by the case description and start time. Unknown module/field pairs and duplicate output names within a stream stop the run. `use_modern_diag: true` requires `diag_table.yaml` (and optionally `data_table.yaml`). `diagnostic_interval_hours` sets both `fdiag` and `fhzero`, which must be multiples of `dt_atmos`. Month and year segments raise `fhswr` and `fhlwr` to at least 3600 s.
+A case-local `input.yaml` or `input.nml` overrides the generated namelists; case-local `diag_table`, `field_table.yaml` or `field_table`, and `data_table` override the defaults. The `diag_table` title and base date are replaced by the case description and start time. Unknown module/field pairs and duplicate output names within a stream stop the run. `use_modern_diag: true` requires `diag_table.yaml` (and optionally `data_table.yaml`). `diagnostic_interval_hours` sets both `fdiag` and `fhzero`, which must be multiples of `dt_atmos`. Month and year segments raise `fhswr` and `fhlwr` to at least 3600 s.
 
 ## Restarts and archiving
 

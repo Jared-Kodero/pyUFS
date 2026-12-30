@@ -134,7 +134,7 @@ def apply_layouts(pes_per_tile: list[int], min_edge: int = MIN_EDGE) -> None:
 def check_user_define_pes() -> bool:
 
     user_nml = state.submit_dir / "input"
-    suffixes = (".nml", ".yaml", ".yml")
+    suffixes = (".nml", ".yaml")
 
     override_nml = None
     grid_pes = None

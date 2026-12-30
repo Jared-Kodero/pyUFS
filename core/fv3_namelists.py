@@ -290,7 +290,7 @@ def create_nest_namelists(
 
 def namelist_overrides(path: Path, nml: dict, name: str):
 
-    suffixes = (".nml", ".yaml", ".yml")
+    suffixes = (".nml", ".yaml")
 
     for suffix in suffixes:
         _path = Path(path).with_suffix(suffix)

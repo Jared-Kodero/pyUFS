@@ -219,7 +219,7 @@ class YamlDiagTable:
 def read_diag_table(path: str | Path) -> AsciiDiagTable | YamlDiagTable:
     """Read a diagnostic table, choosing the format from the file suffix."""
     path = Path(path)
-    if path.suffix in (".yaml", ".yml"):
+    if path.suffix == ".yaml":
         return YamlDiagTable(path)
     return AsciiDiagTable(path)
 

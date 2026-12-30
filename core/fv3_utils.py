@@ -368,7 +368,7 @@ SURFACE_TOOLS = ("global_cycle", "emcsfc_snow", "emcsfc_ice_blend", "cpld_gridge
 
 def read_config_block(path: Path) -> dict:
     """Read a YAML or namelist config and unwrap an optional single `config` group."""
-    block = open_yaml(path) if path.suffix in (".yaml", ".yml") else open_nml(path)
+    block = open_yaml(path) if path.suffix == ".yaml" else open_nml(path)
     if set(block) == {"config"} and isinstance(block["config"], dict):
         block = block["config"]
     return block
